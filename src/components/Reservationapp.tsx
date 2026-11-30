@@ -100,7 +100,7 @@ export default function App() {
       </div>
 
       {/* Contenu Principal */}
-      <main className="flex-1 py-8 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
+      <main className="flex-1 py-5 sm:py-8 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
         {activeTab === 'booking' && <BookingFlow isAdmin={isAdmin} />}
         {activeTab === 'planning' && <PlanningManager />}
         {activeTab === 'arena' && <ArenaConfigPanel />}

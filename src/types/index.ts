@@ -63,6 +63,9 @@ export interface CustomerDetails {
   childAge?: number;
 }
 
+export type PaymentStatus = 'unpaid' | 'pending_link' | 'deposit_paid' | 'paid';
+export type BookingSource = 'online' | 'phone';
+
 export interface CreateBookingInput {
   formula: LaserFormula;
   date: string;
@@ -71,6 +74,10 @@ export interface CreateBookingInput {
   customer: CustomerDetails;
   addons: BookingAddonSelection[];
   totalAmount: number;
+  depositAmount?: number;
+  paidAmount?: number;
+  paymentStatus?: PaymentStatus;
+  source?: BookingSource;
   cardBrand: string;
   last4: string;
   stripePaymentId?: string;
@@ -78,7 +85,7 @@ export interface CreateBookingInput {
 
 export interface BookingRecord {
   id: string;
-  bookingRef: string;
+  bookingRef: string; // Format LQT-XXXX
   formulaId: string;
   formulaName: string;
   date: string;
@@ -86,8 +93,15 @@ export interface BookingRecord {
   durationTotalMinutes: number;
   playersCount: number;
   customer: CustomerDetails;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
   addons: BookingAddonSelection[];
   totalAmount: number;
+  depositAmount: number;
+  paidAmount: number;
+  paymentStatus: PaymentStatus;
+  source: BookingSource;
   stripePaymentId: string;
   stripeCardBrand: string;
   stripeLast4: string;

@@ -1,6 +1,6 @@
 import type {
-  ArenaConfig, BlockedSlotsMap, BookingAddon, BookingRecord, CreateBookingInput,
-  LaserFormula, ScheduleOverride, ScheduleSettings, ThemeVariables, TimeSlot,
+  ArenaConfig, BlockedSlotsMap, BookingAddon, BookingRecord, BookingSource, CreateBookingInput,
+  LaserFormula, PaymentStatus, ScheduleOverride, ScheduleSettings, ThemeVariables, TimeSlot,
 } from '../types';
 import { applyThemeVariables, THEME_PRESETS } from './themePresets';
 
@@ -210,6 +210,100 @@ export function generateDailySlots(
 
 const INITIAL_BOOKINGS: BookingRecord[] = [];
 
+export function getPaymentPath(bookingRef: string): string {
+  return `/payer/${encodeURIComponent(bookingRef)}`;
+}
+
+export function getPaymentUrl(bookingRef: string): string {
+  const path = getPaymentPath(bookingRef);
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${path}`;
+  }
+  return path;
+}
+
+export function buildBookingSmsHref(booking: BookingRecord): string {
+  const cleanPhone = (booking.customerPhone || booking.customer?.phone || '').replace(/[^\d+]/g, '');
+  const paymentUrl = getPaymentUrl(booking.bookingRef);
+  const formattedDate = (() => {
+    const parts = booking.date.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return booking.date;
+    return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('fr-FR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    });
+  })();
+
+  let paymentLine = '';
+  if (booking.paymentStatus === 'pending_link') {
+    if (booking.depositAmount > 0) {
+      paymentLine = `Acompte à régler (${formatEuro(booking.depositAmount)} sur ${formatEuro(booking.totalAmount)}) : ${paymentUrl}`;
+    } else {
+      paymentLine = `Lien de règlement (${formatEuro(booking.totalAmount)}) : ${paymentUrl}`;
+    }
+  } else if (booking.paymentStatus === 'unpaid') {
+    paymentLine = `Règlement sur place : ${formatEuro(booking.totalAmount)} (ou paiement en ligne : ${paymentUrl})`;
+  } else if (booking.paymentStatus === 'deposit_paid') {
+    const remaining = Math.max(0, booking.totalAmount - booking.paidAmount);
+    paymentLine = `Acompte réglé (${formatEuro(booking.paidAmount)}). Solde : ${formatEuro(remaining)}.`;
+  } else {
+    paymentLine = `Réservation soldée (${formatEuro(booking.totalAmount)}).`;
+  }
+
+  const message = [
+    `Laser Quest Tarbes — Confirmation ${booking.bookingRef}`,
+    `Bonjour ${booking.customerName || booking.customer.fullName},`,
+    `Votre créneau : ${formattedDate} à ${booking.timeSlot} (${booking.formulaName}, ${booking.playersCount} joueur${booking.playersCount > 1 ? 's' : ''}).`,
+    paymentLine,
+    `Merci d'arriver 15 min avant le début de la session.`,
+  ].join('\n');
+
+  return `sms:${cleanPhone}?body=${encodeURIComponent(message)}`;
+}
+
+function normalizeBookingRecord(raw: BookingRecord): BookingRecord {
+  const customer = raw.customer || {
+    fullName: raw.customerName || 'Client',
+    email: raw.customerEmail || '',
+    phone: raw.customerPhone || '',
+  };
+  const customerName = raw.customerName ?? customer.fullName ?? 'Client';
+  const customerPhone = raw.customerPhone ?? customer.phone ?? '';
+  const customerEmail = raw.customerEmail ?? customer.email ?? '';
+
+  const isOnSite = raw.stripeCardBrand === 'Sur place';
+  const source: BookingSource = raw.source ?? (isOnSite ? 'phone' : 'online');
+  const paymentStatus: PaymentStatus =
+    raw.paymentStatus ?? (isOnSite ? 'unpaid' : 'paid');
+  const depositAmount = typeof raw.depositAmount === 'number' ? raw.depositAmount : 0;
+  const paidAmount =
+    typeof raw.paidAmount === 'number'
+      ? raw.paidAmount
+      : paymentStatus === 'paid'
+      ? raw.totalAmount
+      : paymentStatus === 'deposit_paid'
+      ? depositAmount
+      : 0;
+
+  return {
+    ...raw,
+    customer: {
+      ...customer,
+      fullName: customerName,
+      phone: customerPhone,
+      email: customerEmail,
+    },
+    customerName,
+    customerPhone,
+    customerEmail,
+    depositAmount,
+    paidAmount,
+    paymentStatus,
+    source,
+  };
+}
+
 class LaserQuestStore {
   private arenaConfig: ArenaConfig;
   private bookings: BookingRecord[];
@@ -238,7 +332,13 @@ class LaserQuestStore {
     try {
       const savedTheme = localStorage.getItem('lq_theme_vars'); if (savedTheme) this.themeVars = JSON.parse(savedTheme);
       const savedArena = localStorage.getItem('lq_arena_config'); if (savedArena) this.arenaConfig = JSON.parse(savedArena);
-      const savedBookings = localStorage.getItem('lq_bookings'); if (savedBookings) this.bookings = JSON.parse(savedBookings);
+      const savedBookings = localStorage.getItem('lq_bookings');
+      if (savedBookings) {
+        const parsed = JSON.parse(savedBookings);
+        if (Array.isArray(parsed)) {
+          this.bookings = parsed.map((b: BookingRecord) => normalizeBookingRecord(b));
+        }
+      }
       const savedBlockedDates = localStorage.getItem('lq_blocked_dates'); if (savedBlockedDates) this.blockedDates = JSON.parse(savedBlockedDates);
       const savedBlockedSlots = localStorage.getItem('lq_blocked_slots'); if (savedBlockedSlots) this.blockedSlots = JSON.parse(savedBlockedSlots);
       const savedOverrides = localStorage.getItem('lq_schedule_overrides'); if (savedOverrides) this.scheduleOverrides = JSON.parse(savedOverrides);
@@ -501,8 +601,23 @@ class LaserQuestStore {
     this.saveToStorage();
   }
 
+  private generateUniqueBookingRef(): string {
+    const existing = new Set(this.bookings.map((b) => b.bookingRef.toUpperCase()));
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const code = `LQT-${Math.floor(1000 + Math.random() * 9000)}`;
+      if (!existing.has(code)) return code;
+    }
+    const fallbackSuffix = String(Date.now()).slice(-4);
+    return `LQT-${fallbackSuffix}`;
+  }
+
+  public getBookingByRef(ref: string): BookingRecord | undefined {
+    const normalized = ref.trim().toUpperCase();
+    return this.bookings.find((b) => b.bookingRef.toUpperCase() === normalized);
+  }
+
   public addBooking(bookingData: CreateBookingInput): BookingRecord {
-    const bookingRef = `LQ-${Math.floor(10000 + Math.random() * 90000)}`;
+    const bookingRef = this.generateUniqueBookingRef();
     const newId = `bkg-${Date.now()}`;
     let assignedTable: string | undefined = undefined;
     if (bookingData.formula.includesTable) {
@@ -510,19 +625,107 @@ class LaserQuestStore {
       const usedTables = this.bookings.filter((b) => b.date === bookingData.date && b.assignedTable).map((b) => b.assignedTable);
       assignedTable = tableNames.find((t) => !usedTables.includes(t)) || 'Table Epsilon (Réserve)';
     }
+
+    const isOnSite = bookingData.cardBrand === 'Sur place';
+    const source: BookingSource = bookingData.source ?? (isOnSite ? 'phone' : 'online');
+    const paymentStatus: PaymentStatus = bookingData.paymentStatus ?? (isOnSite ? 'unpaid' : 'paid');
+    const depositAmount = Math.max(0, Math.min(bookingData.totalAmount, Number(bookingData.depositAmount ?? 0)));
+    const paidAmount =
+      typeof bookingData.paidAmount === 'number'
+        ? Math.max(0, bookingData.paidAmount)
+        : paymentStatus === 'paid'
+        ? bookingData.totalAmount
+        : paymentStatus === 'deposit_paid'
+        ? depositAmount
+        : 0;
+
+    const customerName = bookingData.customer.fullName.trim();
+    const customerPhone = bookingData.customer.phone.trim();
+    const customerEmail = (bookingData.customer.email || '').trim();
+
     const newBooking: BookingRecord = {
-      id: newId, bookingRef, formulaId: bookingData.formula.id, formulaName: bookingData.formula.name, date: bookingData.date,
-      timeSlot: bookingData.timeSlot, durationTotalMinutes: bookingData.formula.gamesCount * this.arenaConfig.gameDurationMinutes,
-      playersCount: bookingData.playersCount, customer: bookingData.customer, addons: bookingData.addons, totalAmount: bookingData.totalAmount,
-      stripePaymentId: bookingData.stripePaymentId || `ch_3M${Math.random().toString(36).substring(2, 14)}`, stripeCardBrand: bookingData.cardBrand, stripeLast4: bookingData.last4,
-      checkInStatus: 'pending', assignedTable, createdAt: new Date().toISOString(),
+      id: newId,
+      bookingRef,
+      formulaId: bookingData.formula.id,
+      formulaName: bookingData.formula.name,
+      date: bookingData.date,
+      timeSlot: bookingData.timeSlot,
+      durationTotalMinutes: bookingData.formula.gamesCount * this.arenaConfig.gameDurationMinutes,
+      playersCount: bookingData.playersCount,
+      customer: {
+        ...bookingData.customer,
+        fullName: customerName,
+        phone: customerPhone,
+        email: customerEmail,
+      },
+      customerName,
+      customerPhone,
+      customerEmail,
+      addons: bookingData.addons,
+      totalAmount: bookingData.totalAmount,
+      depositAmount,
+      paidAmount,
+      paymentStatus,
+      source,
+      stripePaymentId: bookingData.stripePaymentId || (paymentStatus === 'paid' ? `ch_3M${Math.random().toString(36).substring(2, 14)}` : ''),
+      stripeCardBrand: bookingData.cardBrand,
+      stripeLast4: bookingData.last4,
+      checkInStatus: 'pending',
+      assignedTable,
+      createdAt: new Date().toISOString(),
     };
     this.bookings = [newBooking, ...this.bookings];
     this.saveToStorage();
     return newBooking;
   }
+
   public checkInBooking(bookingId: string) {
-    this.bookings = this.bookings.map((b) => b.id === bookingId ? { ...b, checkInStatus: 'checked_in', checkInTime: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) } : b);
+    this.bookings = this.bookings.map((b) =>
+      b.id === bookingId
+        ? {
+            ...b,
+            checkInStatus: 'checked_in',
+            checkInTime: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+          }
+        : b
+    );
+    this.saveToStorage();
+  }
+
+  public toggleCheckInBooking(bookingId: string) {
+    this.bookings = this.bookings.map((b) => {
+      if (b.id !== bookingId) return b;
+      if (b.checkInStatus === 'checked_in') {
+        return { ...b, checkInStatus: 'pending', checkInTime: undefined };
+      }
+      return {
+        ...b,
+        checkInStatus: 'checked_in',
+        checkInTime: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      };
+    });
+    this.saveToStorage();
+  }
+
+  public updateBookingPaymentStatus(bookingId: string, paymentStatus: PaymentStatus, customPaidAmount?: number) {
+    this.bookings = this.bookings.map((b) => {
+      if (b.id !== bookingId) return b;
+      let nextPaidAmount = b.paidAmount;
+      if (typeof customPaidAmount === 'number') {
+        nextPaidAmount = Math.max(0, Math.min(b.totalAmount, customPaidAmount));
+      } else if (paymentStatus === 'paid') {
+        nextPaidAmount = b.totalAmount;
+      } else if (paymentStatus === 'deposit_paid') {
+        nextPaidAmount = b.depositAmount > 0 ? b.depositAmount : Math.round(b.totalAmount * 0.3);
+      } else {
+        nextPaidAmount = 0;
+      }
+      return {
+        ...b,
+        paymentStatus,
+        paidAmount: nextPaidAmount,
+      };
+    });
     this.saveToStorage();
   }
 }
