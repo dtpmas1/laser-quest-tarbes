@@ -3,7 +3,7 @@ import {
   PhoneCall, X, Calendar, Users, CreditCard, CheckCircle2,
   Copy, Check, MessageSquare, Link2, Sparkles, AlertCircle, Plus, Minus
 } from 'lucide-react';
-import type { ArenaConfig, BookingRecord, LaserFormula, PaymentStatus, TimeSlot } from '../types';
+import type { ArenaConfig, BookingOption, BookingRecord, LaserFormula, PaymentStatus, TimeSlot } from '../types';
 import {
   laserStore,
   generateDailySlots,
@@ -13,6 +13,9 @@ import {
   getPaymentPath,
   getPaymentUrl,
   buildBookingSmsHref,
+  getFormulaAvailableOptions,
+  getDefaultOptionSelections,
+  buildBookingItemsWithOptions,
 } from '../services/store';
 
 type PhonePaymentMode = 'on_site' | 'deposit_link' | 'full_link';
@@ -44,6 +47,7 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
   const [config, setConfig] = useState<ArenaConfig>(() => laserStore.getArenaConfig());
   const [bookings, setBookings] = useState<BookingRecord[]>(() => laserStore.getBookings());
   const [blockedDates, setBlockedDates] = useState<string[]>(() => laserStore.getBlockedDates());
+  const [allOptions, setAllOptions] = useState<BookingOption[]>(() => laserStore.getOptions());
 
   const [date, setDate] = useState<string>(initialDate || getTodayString());
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string>(initialTimeSlot || '');
@@ -51,6 +55,7 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
     () => formulas[1]?.id || formulas[0]?.id || ''
   );
   const [playersCount, setPlayersCount] = useState<number>(4);
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [customerEmail, setCustomerEmail] = useState<string>('');
@@ -69,6 +74,7 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
       setConfig(laserStore.getArenaConfig());
       setBookings(laserStore.getBookings());
       setBlockedDates(laserStore.getBlockedDates());
+      setAllOptions(laserStore.getOptions());
     });
     return unsub;
   }, []);
@@ -108,10 +114,41 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
     }
   }, [selectedFormula, playersCount]);
 
+  const formulaOptions = useMemo(
+    () => getFormulaAvailableOptions(selectedFormula, allOptions),
+    [selectedFormula, allOptions]
+  );
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedOptions(getDefaultOptionSelections(formulaOptions));
+    }
+  }, [isOpen, selectedFormula?.id]);
+
+  const { items: bookingItemsPayload, addons: addonsPayload, optionsTotal } = useMemo(() => {
+    if (!selectedFormula) return { items: [], addons: [], optionsTotal: 0 };
+    return buildBookingItemsWithOptions(selectedFormula, playersCount, formulaOptions, selectedOptions);
+  }, [selectedFormula, playersCount, formulaOptions, selectedOptions]);
+
   const totalAmount = useMemo(() => {
     if (!selectedFormula) return 0;
-    return calculateFormulaCost(selectedFormula, playersCount);
-  }, [selectedFormula, playersCount]);
+    return Math.round((calculateFormulaCost(selectedFormula, playersCount) + optionsTotal) * 100) / 100;
+  }, [selectedFormula, playersCount, optionsTotal]);
+
+  const handleToggleOption = (option: BookingOption) => {
+    setSelectedOptions((prev) => ({
+      ...prev,
+      [option.id]: (prev[option.id] || 0) > 0 ? 0 : 1,
+    }));
+  };
+
+  const handleOptionQty = (option: BookingOption, delta: number) => {
+    const maxQty = option.allowQuantity ? Math.max(1, option.maxQuantity ?? 5) : 1;
+    setSelectedOptions((prev) => ({
+      ...prev,
+      [option.id]: Math.max(0, Math.min(maxQty, (prev[option.id] || 0) + delta)),
+    }));
+  };
 
   const defaultDeposit = useMemo(() => Math.max(1, Math.round(totalAmount * 0.3)), [totalAmount]);
 
@@ -181,7 +218,8 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
         phone: customerPhone.trim(),
         email: customerEmail.trim(),
       },
-      addons: [],
+      addons: addonsPayload,
+      items: bookingItemsPayload,
       totalAmount,
       depositAmount,
       paidAmount: 0,
@@ -224,6 +262,7 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
     setCustomerName('');
     setCustomerPhone('');
     setCustomerEmail('');
+    setSelectedOptions(getDefaultOptionSelections(formulaOptions));
     setDepositTouched(false);
     setFormError(null);
     setCopied(false);
@@ -495,6 +534,52 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {formulaOptions.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                      <span>Options ({formulaOptions.length})</span>
+                      {optionsTotal > 0 && <span className="font-mono" style={{ color: 'var(--accent-primary)' }}>+{formatEuro(optionsTotal)}</span>}
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {formulaOptions.map((option) => {
+                        const qty = selectedOptions[option.id] || 0;
+                        const isChecked = qty > 0;
+                        const maxQty = option.allowQuantity ? Math.max(1, option.maxQuantity ?? 5) : 1;
+                        return (
+                          <div
+                            key={option.id}
+                            onClick={!option.allowQuantity ? () => handleToggleOption(option) : undefined}
+                            className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 transition-all ${!option.allowQuantity ? 'cursor-pointer' : ''}`}
+                            style={{ backgroundColor: isChecked ? 'rgba(239,68,68,0.10)' : 'var(--bg-elevated)', borderColor: isChecked ? 'var(--accent-primary)' : 'var(--border-subtle)' }}
+                          >
+                            <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>{option.name}</span>
+                              {option.priceTtc === 0 ? (
+                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-400">Inclus</span>
+                              ) : (
+                                <span className="text-[11px] font-mono font-bold" style={{ color: 'var(--accent-primary)' }}>
+                                  +{formatEuro(option.priceTtc)}{option.pricingMode === 'per_player' ? '/j.' : ''}
+                                </span>
+                              )}
+                            </div>
+                            {option.allowQuantity ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button type="button" onClick={() => handleOptionQty(option, -1)} disabled={qty <= 0} className="w-6 h-6 rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-30" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}><Minus className="w-3 h-3" /></button>
+                                <span className="w-5 text-center text-xs font-mono font-bold" style={{ color: 'var(--text-primary)' }}>{qty}</span>
+                                <button type="button" onClick={() => handleOptionQty(option, 1)} disabled={qty >= maxQty} className="w-6 h-6 rounded-lg border flex items-center justify-center cursor-pointer disabled:opacity-30" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}><Plus className="w-3 h-3" /></button>
+                              </div>
+                            ) : (
+                              <div className="w-5 h-5 rounded-md border flex items-center justify-center shrink-0" style={{ backgroundColor: isChecked ? 'var(--accent-primary)' : 'var(--bg-surface)', borderColor: isChecked ? 'var(--accent-primary)' : 'var(--border-subtle)', color: 'var(--accent-contrast)' }}>
+                                {isChecked && <Check className="w-3 h-3" />}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 3. Client */}

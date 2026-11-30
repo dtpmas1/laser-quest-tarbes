@@ -1,5 +1,21 @@
 export type FormulaType = 'session' | 'birthday';
 export type PricingType = 'per_player' | 'flat_pack';
+export type OptionPricingMode = 'flat' | 'per_player';
+export type OptionVatRate = 20 | 10 | 5.5;
+
+export interface BookingOption {
+  id: string;
+  name: string;
+  description?: string;
+  priceTtc: number; // 0 autorisé pour les options incluses sans supplément
+  pricingMode: OptionPricingMode; // forfait global ou multiplié par le nombre de joueurs
+  vatRate: OptionVatRate; // taux de TVA pour ventilation comptable Hiboutik NF525
+  hiboutikProductId?: string;
+  defaultSelected?: boolean; // coché par défaut à l'ouverture de la formule
+  allowQuantity?: boolean; // permet de choisir une quantité > 1 côté client/tél.
+  maxQuantity?: number; // ex. 5 par défaut si allowQuantity est vrai
+  active: boolean;
+}
 
 export interface LaserFormula {
   id: string;
@@ -17,6 +33,7 @@ export interface LaserFormula {
   tableDurationMinutes: number;
   description: string;
   perks: string[];
+  availableOptionIds?: string[];
   isActive?: boolean;
   // Restrictions temporelles (Happy Hour / Offres spéciales)
   hasTimeRestriction?: boolean;
@@ -26,6 +43,8 @@ export interface LaserFormula {
   validFromDate?: string; // YYYY-MM-DD
   validUntilDate?: string; // YYYY-MM-DD
 }
+
+export type Formula = LaserFormula;
 
 export interface TimeSlot {
   id: string;
@@ -52,6 +71,8 @@ export interface BookingAddonSelection {
   name: string;
   quantity: number;
   unitPrice: number;
+  vatRate?: number;
+  hiboutikProductId?: string | null;
 }
 
 export type CustomerType = 'b2c' | 'b2b';

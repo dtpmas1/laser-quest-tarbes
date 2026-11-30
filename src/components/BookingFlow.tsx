@@ -3,28 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Calendar, Clock, Users, CreditCard, CheckCircle2, ChevronRight,
-  Shield, Sparkles, QrCode, Printer, RotateCcw, Cake, Crosshair, ArrowRight, Info, Lock, PhoneCall
+  Shield, Sparkles, QrCode, Printer, RotateCcw, Cake, Crosshair, ArrowRight, Info, Lock, PhoneCall, Check
 } from 'lucide-react';
-import type { LaserFormula, TimeSlot, CustomerDetails, BookingRecord, ArenaConfig } from '../types';
+import type { LaserFormula, TimeSlot, CustomerDetails, BookingRecord, ArenaConfig, BookingOption } from '../types';
 import {
-  laserStore, DEFAULT_FORMULAS, DEFAULT_ADDONS, generateDailySlots, getTodayString, formatEuro,
+  laserStore, DEFAULT_FORMULAS, generateDailySlots, getTodayString, formatEuro,
   calculateFormulaCost, formatTableDuration, formatFormulaRestrictionSummary,
-  checkFormulaDateEligibility, isSlotAllowedForFormula
+  checkFormulaDateEligibility, isSlotAllowedForFormula, getFormulaAvailableOptions,
+  getDefaultOptionSelections, computeOptionLine, buildBookingItemsWithOptions
 } from '../services/store';
 
 export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => void; isAdmin?: boolean }> = ({ onBookingCompleted, isAdmin = false }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const isFirstRenderRef = useRef<boolean>(true);
   const [step, setStep] = useState<number>(1);
   const [formulaFilter, setFormulaFilter] = useState<'all' | 'session' | 'birthday'>('all');
-  const [selectedFormula, setSelectedFormula] = useState<LaserFormula>(DEFAULT_FORMULAS[1]); 
+  const [selectedFormula, setSelectedFormula] = useState<LaserFormula>(() => laserStore.getFormulas()[1] || DEFAULT_FORMULAS[1]);
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString());
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
   const [playersCount, setPlayersCount] = useState<number>(4);
   const [childName, setChildName] = useState<string>('');
   const [childAge, setChildAge] = useState<number>(11);
-  const [selectedAddons, setSelectedAddons] = useState<{ [id: string]: number }>({});
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [customer, setCustomer] = useState<CustomerDetails>({ fullName: '', email: '', phone: '', notes: '', marketingOptIn: false, marketingOptInAt: null });
   const [marketingOptIn, setMarketingOptIn] = useState<boolean>(false);
   const [lookupCode, setLookupCode] = useState<string>('');
@@ -43,7 +46,17 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
   const [blockedDates, setBlockedDates] = useState<string[]>(laserStore.getBlockedDates());
   const [blockedSlotsForDate, setBlockedSlotsForDate] = useState<string[]>(laserStore.getBlockedSlotsForDate(selectedDate));
   const [formulas, setFormulas] = useState<LaserFormula[]>(laserStore.getFormulas());
+  const [allOptions, setAllOptions] = useState<BookingOption[]>(laserStore.getOptions());
   const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  // Correctif UX de scroll/centrage à chaque changement d'étape
+  useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+    containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [step]);
 
   useEffect(() => {
     const unsub = laserStore.subscribe(() => {
@@ -51,7 +64,10 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
       setBookings(laserStore.getBookings());
       setBlockedDates(laserStore.getBlockedDates());
       setBlockedSlotsForDate(laserStore.getBlockedSlotsForDate(selectedDate));
-      setFormulas(laserStore.getFormulas());
+      const latestFormulas = laserStore.getFormulas();
+      setFormulas(latestFormulas);
+      setAllOptions(laserStore.getOptions());
+      setSelectedFormula((prev) => latestFormulas.find((f) => f.id === prev.id) || prev);
     });
 
     // Charge le catalogue Stripe et les réservations Supabase au montage du tunnel
@@ -162,13 +178,36 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
     }
   }, [selectedDate, selectedFormula]);
 
-  const baseCost = calculateFormulaCost(selectedFormula, playersCount);
-  const addonsCost = DEFAULT_ADDONS.reduce((sum, addon) => sum + (selectedAddons[addon.id] || 0) * addon.price, 0);
-  const totalAmount = baseCost + addonsCost;
+  const formulaOptions = useMemo(
+    () => getFormulaAvailableOptions(selectedFormula, allOptions),
+    [selectedFormula, allOptions]
+  );
 
-  const handleAddonQty = (id: string, delta: number) => {
-    const current = selectedAddons[id] || 0;
-    setSelectedAddons({ ...selectedAddons, [id]: Math.max(0, current + delta) });
+  useEffect(() => {
+    setSelectedOptions(getDefaultOptionSelections(formulaOptions));
+  }, [selectedFormula.id]);
+
+  const baseCost = calculateFormulaCost(selectedFormula, playersCount);
+  const { items: bookingItemsPayload, addons: addonsPayload, optionsTotal } = useMemo(
+    () => buildBookingItemsWithOptions(selectedFormula, playersCount, formulaOptions, selectedOptions),
+    [selectedFormula, playersCount, formulaOptions, selectedOptions]
+  );
+  const totalAmount = Math.round((baseCost + optionsTotal) * 100) / 100;
+
+  const handleToggleOption = (option: BookingOption) => {
+    setSelectedOptions((prev) => {
+      const current = prev[option.id] || 0;
+      return { ...prev, [option.id]: current > 0 ? 0 : 1 };
+    });
+  };
+
+  const handleOptionQty = (option: BookingOption, delta: number) => {
+    const maxQty = option.allowQuantity ? Math.max(1, option.maxQuantity ?? 5) : 1;
+    setSelectedOptions((prev) => {
+      const current = prev[option.id] || 0;
+      const next = Math.max(0, Math.min(maxQty, current + delta));
+      return { ...prev, [option.id]: next };
+    });
   };
 
   const handleConfirmPayment = async (e: React.FormEvent) => {
@@ -177,10 +216,6 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
     setPaymentError(null);
     setIsProcessingPayment(true);
-
-    const addonsPayload = DEFAULT_ADDONS.filter((a) => (selectedAddons[a.id] || 0) > 0).map((a) => ({
-      id: a.id, name: a.name, quantity: selectedAddons[a.id], unitPrice: a.price,
-    }));
 
     const customerPayload: CustomerDetails = {
       ...customer,
@@ -199,6 +234,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
         playersCount,
         customer: customerPayload,
         addons: addonsPayload,
+        items: bookingItemsPayload,
         totalAmount,
         depositAmount: 0,
         paidAmount: 0,
@@ -265,7 +301,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
   };
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto">
+    <div ref={containerRef} className="space-y-8 max-w-5xl mx-auto scroll-mt-20">
       {/* Stepper Header */}
       {step < 5 && (
         <div className="flex items-center justify-between pb-6 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -579,32 +615,73 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
               </div>
             )}
           </div>
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Options Additionnelles</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {DEFAULT_ADDONS.map((addon) => {
-                const qty = selectedAddons[addon.id] || 0;
-                return (
-                  <div key={addon.id} className="p-4 rounded-xl border flex flex-col justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-xs" style={{ color: 'var(--text-primary)' }}>{addon.name}</span>
-                        <span className="font-mono font-bold text-xs" style={{ color: 'var(--accent-primary)' }}>+{formatEuro(addon.price)}</span>
+          {formulaOptions.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} /> Options disponibles
+                </h3>
+                {optionsTotal > 0 && <span className="text-xs font-mono font-bold" style={{ color: 'var(--accent-primary)' }}>+{formatEuro(optionsTotal)}</span>}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {formulaOptions.map((option) => {
+                  const qty = selectedOptions[option.id] || 0;
+                  const isChecked = qty > 0;
+                  const maxQty = option.allowQuantity ? Math.max(1, option.maxQuantity ?? 5) : 1;
+                  const { effectiveQuantity, lineTotalTtc } = computeOptionLine(option, qty, playersCount);
+                  return (
+                    <div
+                      key={option.id}
+                      onClick={!option.allowQuantity ? () => handleToggleOption(option) : undefined}
+                      className={`p-4 rounded-xl border flex flex-col justify-between gap-3 transition-all ${!option.allowQuantity ? 'cursor-pointer' : ''}`}
+                      style={{ backgroundColor: isChecked ? 'rgba(239, 68, 68, 0.08)' : 'var(--bg-surface)', borderColor: isChecked ? 'var(--accent-primary)' : 'var(--border-subtle)' }}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2 mb-1">
+                          <span className="font-bold text-xs leading-snug" style={{ color: 'var(--text-primary)' }}>{option.name}</span>
+                          {option.priceTtc === 0 ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-400 shrink-0">Inclus</span>
+                          ) : (
+                            <span className="font-mono font-bold text-xs shrink-0" style={{ color: 'var(--accent-primary)' }}>
+                              +{formatEuro(option.priceTtc)}{option.pricingMode === 'per_player' ? '/j.' : ''}
+                            </span>
+                          )}
+                        </div>
+                        {option.description && <p className="text-[11px] leading-snug" style={{ color: 'var(--text-muted)' }}>{option.description}</p>}
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                        {option.allowQuantity ? (
+                          <>
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              {isChecked && option.pricingMode === 'per_player'
+                                ? `${effectiveQuantity} au total (${option.priceTtc === 0 ? 'Inclus' : formatEuro(lineTotalTtc)})`
+                                : isChecked && option.priceTtc > 0 ? formatEuro(lineTotalTtc) : `Quantité (max ${maxQty}) :`}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button type="button" onClick={() => handleOptionQty(option, -1)} disabled={qty <= 0} className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs border cursor-pointer disabled:opacity-35" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>-</button>
+                              <span className="text-xs font-mono font-bold w-5 text-center" style={{ color: 'var(--text-primary)' }}>{qty}</span>
+                              <button type="button" onClick={() => handleOptionQty(option, 1)} disabled={qty >= maxQty} className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs border cursor-pointer disabled:opacity-35" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>+</button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              {option.pricingMode === 'per_player'
+                                ? isChecked ? `${playersCount} × (${option.priceTtc === 0 ? 'Inclus' : formatEuro(lineTotalTtc)})` : 'Par joueur'
+                                : isChecked ? (option.priceTtc === 0 ? 'Inclus' : formatEuro(lineTotalTtc)) : 'Forfait'}
+                            </span>
+                            <div className="w-5 h-5 rounded-md border flex items-center justify-center shrink-0" style={{ backgroundColor: isChecked ? 'var(--accent-primary)' : 'var(--bg-elevated)', borderColor: isChecked ? 'var(--accent-primary)' : 'var(--border-subtle)', color: 'var(--accent-contrast)' }}>
+                              {isChecked && <Check className="w-3.5 h-3.5" />}
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Quantité :</span>
-                      <div className="flex items-center gap-2">
-                        <button onClick={() => handleAddonQty(addon.id, -1)} className="w-6 h-6 rounded flex items-center justify-center font-bold text-xs border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>-</button>
-                        <span className="text-xs font-mono font-bold w-4 text-center" style={{ color: 'var(--text-primary)' }}>{qty}</span>
-                        <button onClick={() => handleAddonQty(addon.id, 1)} className="w-6 h-6 rounded flex items-center justify-center font-bold text-xs border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>+</button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
           <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
             <button onClick={() => setStep(2)} className="px-4 py-2.5 text-xs font-semibold rounded-xl border cursor-pointer" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>Retour</button>
             <button onClick={() => setStep(4)} className="flex items-center gap-2 px-6 py-3 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 20px var(--accent-glow)' }}>Validation ({formatEuro(totalAmount)}) <ArrowRight className="w-4 h-4" /></button>
@@ -695,6 +772,25 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
                       : `${playersCount} (${formatEuro(selectedFormula.pricePerPlayer)}/pers)`}
                   </span>
                 </div>
+                {addonsPayload.length > 0 && (
+                  <div className="pt-2 mt-2 border-t space-y-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Options</div>
+                    {addonsPayload.map((opt) => (
+                      <div key={opt.id} className="flex justify-between gap-2">
+                        <span className="truncate" style={{ color: 'var(--text-muted)' }}>
+                          {opt.name}{opt.quantity > 1 ? ` ×${opt.quantity}` : ''}
+                        </span>
+                        {opt.unitPrice === 0 ? (
+                          <span className="text-[11px] font-bold text-emerald-400 shrink-0">Inclus</span>
+                        ) : (
+                          <span className="font-mono font-semibold shrink-0" style={{ color: 'var(--text-primary)' }}>
+                            {formatEuro(opt.unitPrice * opt.quantity)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="pt-3 border-t flex items-baseline justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
                 <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total :</span>

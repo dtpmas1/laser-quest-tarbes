@@ -46,6 +46,9 @@ export const GET: APIRoute = async () => {
         includesTable: product.metadata.includesTable === 'true',
         tableDurationMinutes: parseInt(product.metadata.tableDurationMinutes || '0', 10),
         perks: product.metadata.perks ? product.metadata.perks.split('|').filter(Boolean) : [],
+        availableOptionIds: product.metadata.availableOptionIds !== undefined
+          ? product.metadata.availableOptionIds.split(',').map((v) => v.trim()).filter(Boolean)
+          : undefined,
         isActive: product.active,
         hasTimeRestriction: product.metadata.hasTimeRestriction === 'true',
         allowedDaysOfWeek: product.metadata.allowedDaysOfWeek
@@ -93,6 +96,7 @@ export const POST: APIRoute = async ({ request }) => {
         includesTable: body.includesTable ? 'true' : 'false',
         tableDurationMinutes: body.tableDurationMinutes.toString(),
         perks: (body.perks || []).join('|'),
+        availableOptionIds: (body.availableOptionIds || []).join(','),
         hasTimeRestriction: body.hasTimeRestriction ? 'true' : 'false',
         allowedDaysOfWeek: (body.allowedDaysOfWeek || []).join(','),
         allowedStartTime: body.allowedStartTime || '',
@@ -159,6 +163,7 @@ export const PUT: APIRoute = async ({ request }) => {
         includesTable: body.includesTable ? 'true' : 'false',
         tableDurationMinutes: body.tableDurationMinutes.toString(),
         perks: (body.perks || []).join('|'),
+        availableOptionIds: (body.availableOptionIds || []).join(','),
         hasTimeRestriction: body.hasTimeRestriction ? 'true' : 'false',
         allowedDaysOfWeek: (body.allowedDaysOfWeek || []).join(','),
         allowedStartTime: body.allowedStartTime || '',

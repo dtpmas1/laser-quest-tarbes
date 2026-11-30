@@ -1,16 +1,79 @@
 import type {
-  AgeGroup, ArenaConfig, BlockedSlotsMap, BookingAddon, BookingItem, BookingRecord, BookingSource,
-  CreateBookingInput, CustomerType, LaserFormula, PaymentStatus, ScheduleOverride, ScheduleSettings,
-  ThemeVariables, TimeSlot,
+  AgeGroup, ArenaConfig, BlockedSlotsMap, BookingAddon, BookingAddonSelection, BookingItem,
+  BookingOption, BookingRecord, BookingSource, CreateBookingInput, CustomerType, LaserFormula,
+  PaymentStatus, ScheduleOverride, ScheduleSettings, ThemeVariables, TimeSlot,
 } from '../types';
 import { applyThemeVariables, THEME_PRESETS } from './themePresets';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '../lib/supabase';
 
+export const DEFAULT_OPTIONS: BookingOption[] = [
+  {
+    id: 'opt-free-drink',
+    name: '1 boisson offerte',
+    description: 'Soda, sirop ou jus de fruits offert par joueur (inclus sans supplément)',
+    priceTtc: 0,
+    pricingMode: 'per_player',
+    vatRate: 10,
+    defaultSelected: true,
+    allowQuantity: false,
+    maxQuantity: 1,
+    active: true,
+  },
+  {
+    id: 'opt-drink-pack',
+    name: 'Pack Boissons',
+    description: 'Soda ou jus de fruits frais au choix après la partie',
+    priceTtc: 3,
+    pricingMode: 'per_player',
+    vatRate: 10,
+    defaultSelected: false,
+    allowQuantity: true,
+    maxQuantity: 5,
+    active: true,
+  },
+  {
+    id: 'opt-bday-cake',
+    name: "Gâteau d'anniversaire",
+    description: 'Gâteau chocolat ou fruits préparé pour le goûter (forfait)',
+    priceTtc: 25,
+    pricingMode: 'flat',
+    vatRate: 5.5,
+    defaultSelected: false,
+    allowQuantity: true,
+    maxQuantity: 3,
+    active: true,
+  },
+  {
+    id: 'opt-medal',
+    name: 'Médaille Souvenir Laser Champion',
+    description: 'Médaille en métal gravé pour commémorer la victoire',
+    priceTtc: 5,
+    pricingMode: 'flat',
+    vatRate: 20,
+    defaultSelected: false,
+    allowQuantity: true,
+    maxQuantity: 10,
+    active: true,
+  },
+  {
+    id: 'opt-tshirt',
+    name: 'T-Shirt Officiel Laser Quest Pro',
+    description: 'T-shirt respirant noir avec logo néon sérigraphié',
+    priceTtc: 15,
+    pricingMode: 'flat',
+    vatRate: 20,
+    defaultSelected: false,
+    allowQuantity: true,
+    maxQuantity: 5,
+    active: true,
+  },
+];
+
 export const DEFAULT_FORMULAS: LaserFormula[] = [
-  { id: 'form-1-session', name: 'Partie Découverte', tagline: '1 session intensive de jeu dans le labyrinthe', type: 'session', pricingType: 'per_player', gamesCount: 1, pricePerPlayer: 11, minPlayers: 1, includesTable: false, tableDurationMinutes: 0, description: 'Idéal pour une première expérience ou une partie rapide entre amis. Briefing tactique, équipement et débriefing des scores inclus.', perks: ['1 session en arène', 'Veste & Phaser laser dernière génération', 'Feuille de score individuelle remise en fin de partie'], isActive: true },
-  { id: 'form-2-sessions', name: 'Double Impact', tagline: '2 sessions de jeu avec pause briefing intermédiaire', type: 'session', pricingType: 'per_player', gamesCount: 2, pricePerPlayer: 19, minPlayers: 1, includesTable: false, tableDurationMinutes: 0, description: 'La formule la plus populaire ! Permet d’adapter sa stratégie entre les deux manches et de tester différents modes de jeu.', perks: ['2 sessions complètes', 'Pause fraîcheur entre les manches', 'Changement de mode de jeu (Solo / Équipe)', 'Débriefing tactique comparatif'], isActive: true },
-  { id: 'form-bday-galactic', name: 'Pack Anniversaire Galactique', tagline: '2 parties + Espace Table Réservée + Boissons & Bonbons', type: 'birthday', pricingType: 'flat_pack', gamesCount: 2, pricePerPlayer: 120, includedPlayers: 6, extraPlayerPrice: 18, minPlayers: 6, includesTable: true, tableDurationMinutes: 90, description: 'L’anniversaire inoubliable ! 2 parties dans le labyrinthe, une table réservée pendant 1h30 pour le goûter, sodas à volonté et sachets de bonbons.', perks: ['2 sessions de Laser Game', 'Table privatisée dédiée pendant 1h30', 'Boissons fraîches et bonbons offerts', 'Cartons d’invitation personnalisables fournis', 'Cadeau VIP pour l’enfant fêté'], isActive: true },
-  { id: 'form-bday-ultimate', name: 'Pack Anniversaire Ultime', tagline: '3 parties + Table Réservée 2h + Formule Goûter VIP', type: 'birthday', pricingType: 'flat_pack', gamesCount: 3, pricePerPlayer: 190, includedPlayers: 8, extraPlayerPrice: 22, minPlayers: 8, includesTable: true, tableDurationMinutes: 120, description: 'Le summum de l’aventure Laser Quest ! 3 parties exaltantes, 2h complètes d’espace table, goûter complet et médaille souvenir pour tous.', perks: ['3 sessions de Laser Game en arène', 'Table privatisée réservée pendant 2h00', 'Boissons à volonté + gâteau d’anniversaire inclus', 'Cartons d’invitation officiels', 'Trophée du vainqueur et médailles pour les invités'], isActive: true },
+  { id: 'form-1-session', name: 'Partie Découverte', tagline: '1 session intensive de jeu dans le labyrinthe', type: 'session', pricingType: 'per_player', gamesCount: 1, pricePerPlayer: 11, minPlayers: 1, includesTable: false, tableDurationMinutes: 0, description: 'Idéal pour une première expérience ou une partie rapide entre amis. Briefing tactique, équipement et débriefing des scores inclus.', perks: ['1 session en arène', 'Veste & Phaser laser dernière génération', 'Feuille de score individuelle remise en fin de partie'], availableOptionIds: ['opt-drink-pack', 'opt-medal', 'opt-tshirt'], isActive: true },
+  { id: 'form-2-sessions', name: 'Double Impact', tagline: '2 sessions de jeu avec pause briefing intermédiaire', type: 'session', pricingType: 'per_player', gamesCount: 2, pricePerPlayer: 19, minPlayers: 1, includesTable: false, tableDurationMinutes: 0, description: 'La formule la plus populaire ! Permet d’adapter sa stratégie entre les deux manches et de tester différents modes de jeu.', perks: ['2 sessions complètes', 'Pause fraîcheur entre les manches', 'Changement de mode de jeu (Solo / Équipe)', 'Débriefing tactique comparatif'], availableOptionIds: ['opt-drink-pack', 'opt-medal', 'opt-tshirt'], isActive: true },
+  { id: 'form-bday-galactic', name: 'Pack Anniversaire Galactique', tagline: '2 parties + Espace Table Réservée + Boissons & Bonbons', type: 'birthday', pricingType: 'flat_pack', gamesCount: 2, pricePerPlayer: 120, includedPlayers: 6, extraPlayerPrice: 18, minPlayers: 6, includesTable: true, tableDurationMinutes: 90, description: 'L’anniversaire inoubliable ! 2 parties dans le labyrinthe, une table réservée pendant 1h30 pour le goûter, sodas à volonté et sachets de bonbons.', perks: ['2 sessions de Laser Game', 'Table privatisée dédiée pendant 1h30', 'Boissons fraîches et bonbons offerts', 'Cartons d’invitation personnalisables fournis', 'Cadeau VIP pour l’enfant fêté'], availableOptionIds: ['opt-free-drink', 'opt-bday-cake', 'opt-medal', 'opt-tshirt'], isActive: true },
+  { id: 'form-bday-ultimate', name: 'Pack Anniversaire Ultime', tagline: '3 parties + Table Réservée 2h + Formule Goûter VIP', type: 'birthday', pricingType: 'flat_pack', gamesCount: 3, pricePerPlayer: 190, includedPlayers: 8, extraPlayerPrice: 22, minPlayers: 8, includesTable: true, tableDurationMinutes: 120, description: 'Le summum de l’aventure Laser Quest ! 3 parties exaltantes, 2h complètes d’espace table, goûter complet et médaille souvenir pour tous.', perks: ['3 sessions de Laser Game en arène', 'Table privatisée réservée pendant 2h00', 'Boissons à volonté + gâteau d’anniversaire inclus', 'Cartons d’invitation officiels', 'Trophée du vainqueur et médailles pour les invités'], availableOptionIds: ['opt-free-drink', 'opt-bday-cake', 'opt-medal', 'opt-tshirt'], isActive: true },
 ];
 
 export const DEFAULT_ADDONS: BookingAddon[] = [
@@ -275,6 +338,113 @@ export function buildBookingSmsHref(booking: BookingRecord): string {
   return `sms:${cleanPhone}?body=${encodeURIComponent(message)}`;
 }
 
+export function getFormulaAvailableOptions(
+  formula: LaserFormula | undefined,
+  allOptions: BookingOption[]
+): BookingOption[] {
+  if (!formula) return [];
+  const allowedIds = formula.availableOptionIds;
+  if (!allowedIds || allowedIds.length === 0) return [];
+  const allowedSet = new Set(allowedIds);
+  return allOptions.filter((opt) => opt.active && allowedSet.has(opt.id));
+}
+
+export function getDefaultOptionSelections(options: BookingOption[]): Record<string, number> {
+  const initial: Record<string, number> = {};
+  for (const opt of options) {
+    if (opt.defaultSelected) {
+      initial[opt.id] = 1;
+    }
+  }
+  return initial;
+}
+
+export function computeOptionLine(
+  option: BookingOption,
+  selectedQty: number,
+  playersCount: number
+): { effectiveQuantity: number; unitPriceTtc: number; lineTotalTtc: number } {
+  const qty = Math.max(0, Math.floor(selectedQty || 0));
+  if (qty <= 0) {
+    return { effectiveQuantity: 0, unitPriceTtc: option.priceTtc, lineTotalTtc: 0 };
+  }
+  const effectiveQuantity =
+    option.pricingMode === 'per_player' ? qty * Math.max(1, playersCount) : qty;
+  const lineTotalTtc = Math.round(effectiveQuantity * option.priceTtc * 100) / 100;
+  return {
+    effectiveQuantity,
+    unitPriceTtc: option.priceTtc,
+    lineTotalTtc,
+  };
+}
+
+export function buildBookingItemsWithOptions(
+  formula: LaserFormula,
+  playersCount: number,
+  availableOptions: BookingOption[],
+  selectedQuantities: Record<string, number>
+): { items: BookingItem[]; addons: BookingAddonSelection[]; optionsTotal: number } {
+  const items: BookingItem[] = [];
+  const addons: BookingAddonSelection[] = [];
+  let optionsTotal = 0;
+
+  if (formula.pricingType === 'flat_pack') {
+    const included = formula.includedPlayers ?? formula.minPlayers;
+    const extraPlayers = Math.max(0, playersCount - included);
+    items.push({
+      label: `Forfait ${formula.name} (jusqu'à ${included} j.)`,
+      quantity: 1,
+      unitPriceTtc: formula.pricePerPlayer,
+      vatRate: 20.0,
+    });
+    if (extraPlayers > 0 && (formula.extraPlayerPrice ?? 0) > 0) {
+      items.push({
+        label: `Joueur supplémentaire — ${formula.name}`,
+        quantity: extraPlayers,
+        unitPriceTtc: formula.extraPlayerPrice ?? 0,
+        vatRate: 20.0,
+      });
+    }
+  } else {
+    items.push({
+      label: formula.name,
+      quantity: playersCount,
+      unitPriceTtc: formula.pricePerPlayer,
+      vatRate: 20.0,
+    });
+  }
+
+  for (const opt of availableOptions) {
+    const selectedQty = selectedQuantities[opt.id] || 0;
+    if (selectedQty <= 0) continue;
+    const { effectiveQuantity, unitPriceTtc, lineTotalTtc } = computeOptionLine(
+      opt,
+      selectedQty,
+      playersCount
+    );
+    optionsTotal = Math.round((optionsTotal + lineTotalTtc) * 100) / 100;
+
+    items.push({
+      label: opt.name,
+      quantity: effectiveQuantity,
+      unitPriceTtc,
+      vatRate: opt.vatRate,
+      hiboutikProductId: opt.hiboutikProductId?.trim() || null,
+    });
+
+    addons.push({
+      id: opt.id,
+      name: opt.name,
+      quantity: effectiveQuantity,
+      unitPrice: unitPriceTtc,
+      vatRate: opt.vatRate,
+      hiboutikProductId: opt.hiboutikProductId?.trim() || null,
+    });
+  }
+
+  return { items, addons, optionsTotal };
+}
+
 export function buildDefaultBookingItems(bookingData: CreateBookingInput): BookingItem[] {
   if (bookingData.items && bookingData.items.length > 0) {
     return bookingData.items;
@@ -315,7 +485,8 @@ export function buildDefaultBookingItems(bookingData: CreateBookingInput): Booki
       label: addon.name,
       quantity: addon.quantity,
       unitPriceTtc: addon.unitPrice,
-      vatRate: isDrinkOrFood ? 10.0 : 20.0,
+      vatRate: typeof addon.vatRate === 'number' ? addon.vatRate : isDrinkOrFood ? 10.0 : 20.0,
+      hiboutikProductId: addon.hiboutikProductId ?? null,
     });
   }
 
@@ -487,6 +658,8 @@ class LaserQuestStore {
   private blockedSlots: BlockedSlotsMap;
   private scheduleOverrides: ScheduleOverride[];
   private formulas: LaserFormula[];
+  private options: BookingOption[];
+  private formulaOptionsMap: Record<string, string[]>;
   private listeners: (() => void)[] = [];
 
   constructor() {
@@ -496,10 +669,26 @@ class LaserQuestStore {
     this.blockedDates = [];
     this.blockedSlots = {};
     this.scheduleOverrides = [];
-    // Sécurité anti-crash : on charge les formules par défaut au démarrage
+    // Sécurité anti-crash : on charge les formules et options par défaut au démarrage
     this.formulas = DEFAULT_FORMULAS;
+    this.options = DEFAULT_OPTIONS;
+    this.formulaOptionsMap = {};
     this.loadFromStorage();
+    this.formulas = this.applyFormulaOptionsMap(this.formulas);
     applyThemeVariables(this.themeVars);
+  }
+
+  private applyFormulaOptionsMap(formulas: LaserFormula[]): LaserFormula[] {
+    return formulas.map((f) => {
+      if (Object.prototype.hasOwnProperty.call(this.formulaOptionsMap, f.id)) {
+        return { ...f, availableOptionIds: [...this.formulaOptionsMap[f.id]] };
+      }
+      if (f.availableOptionIds !== undefined) return f;
+      const fallback = DEFAULT_FORMULAS.find((df) => df.id === f.id);
+      return fallback?.availableOptionIds
+        ? { ...f, availableOptionIds: [...fallback.availableOptionIds] }
+        : f;
+    });
   }
 
   private loadFromStorage() {
@@ -517,6 +706,16 @@ class LaserQuestStore {
       const savedBlockedDates = localStorage.getItem('lq_blocked_dates'); if (savedBlockedDates) this.blockedDates = JSON.parse(savedBlockedDates);
       const savedBlockedSlots = localStorage.getItem('lq_blocked_slots'); if (savedBlockedSlots) this.blockedSlots = JSON.parse(savedBlockedSlots);
       const savedOverrides = localStorage.getItem('lq_schedule_overrides'); if (savedOverrides) this.scheduleOverrides = JSON.parse(savedOverrides);
+      const savedOptions = localStorage.getItem('lq_booking_options');
+      if (savedOptions) {
+        const parsedOptions = JSON.parse(savedOptions);
+        if (Array.isArray(parsedOptions)) this.options = parsedOptions;
+      }
+      const savedFormulaOptionsMap = localStorage.getItem('lq_formula_options_map');
+      if (savedFormulaOptionsMap) {
+        const parsedMap = JSON.parse(savedFormulaOptionsMap);
+        if (parsedMap && typeof parsedMap === 'object') this.formulaOptionsMap = parsedMap;
+      }
     } catch {}
   }
 
@@ -529,6 +728,8 @@ class LaserQuestStore {
       localStorage.setItem('lq_blocked_dates', JSON.stringify(this.blockedDates));
       localStorage.setItem('lq_blocked_slots', JSON.stringify(this.blockedSlots));
       localStorage.setItem('lq_schedule_overrides', JSON.stringify(this.scheduleOverrides));
+      localStorage.setItem('lq_booking_options', JSON.stringify(this.options));
+      localStorage.setItem('lq_formula_options_map', JSON.stringify(this.formulaOptionsMap));
     } catch {}
     this.notify();
   }
@@ -548,6 +749,45 @@ class LaserQuestStore {
   public getBlockedSlotsForDate(dateStr: string): string[] { return [...(this.blockedSlots[dateStr] || [])]; }
   public getScheduleOverrides(): ScheduleOverride[] { return [...this.scheduleOverrides]; }
   public getFormulas(): LaserFormula[] { return [...this.formulas]; }
+  public getOptions(): BookingOption[] { return this.options.map((o) => ({ ...o })); }
+
+  public saveOption(option: BookingOption): BookingOption {
+    const normalized: BookingOption = {
+      ...option,
+      id: option.id?.trim() || `opt-${Date.now()}`,
+      name: option.name.trim(),
+      description: option.description?.trim() || undefined,
+      priceTtc: Math.max(0, Number(option.priceTtc) || 0),
+      pricingMode: option.pricingMode === 'per_player' ? 'per_player' : 'flat',
+      vatRate: option.vatRate === 5.5 ? 5.5 : option.vatRate === 10 ? 10 : 20,
+      hiboutikProductId: option.hiboutikProductId?.trim() || undefined,
+      defaultSelected: Boolean(option.defaultSelected),
+      allowQuantity: Boolean(option.allowQuantity),
+      maxQuantity: option.allowQuantity ? Math.max(1, Math.floor(Number(option.maxQuantity) || 5)) : 1,
+      active: Boolean(option.active),
+    };
+    const exists = this.options.some((o) => o.id === normalized.id);
+    this.options = exists
+      ? this.options.map((o) => (o.id === normalized.id ? normalized : o))
+      : [...this.options, normalized];
+    this.saveToStorage();
+    return normalized;
+  }
+
+  public deleteOption(id: string): void {
+    this.options = this.options.filter((o) => o.id !== id);
+    const nextMap: Record<string, string[]> = {};
+    for (const [formulaId, optIds] of Object.entries(this.formulaOptionsMap)) {
+      nextMap[formulaId] = optIds.filter((optId) => optId !== id);
+    }
+    this.formulaOptionsMap = nextMap;
+    this.formulas = this.formulas.map((f) =>
+      f.availableOptionIds
+        ? { ...f, availableOptionIds: f.availableOptionIds.filter((optId) => optId !== id) }
+        : f
+    );
+    this.saveToStorage();
+  }
 
   public getScheduleOverrideForDate(dateStr: string): ScheduleOverride | undefined {
     // On prend la dernière règle applicable (la plus récente)
@@ -580,7 +820,7 @@ class LaserQuestStore {
         const stripeFormulas = await response.json();
         // On ne remplace le catalogue local que si Stripe renvoie au moins 1 produit
         if (Array.isArray(stripeFormulas) && stripeFormulas.length > 0) {
-          this.formulas = stripeFormulas;
+          this.formulas = this.applyFormulaOptionsMap(stripeFormulas);
           this.notify();
         }
       } else {
@@ -592,24 +832,60 @@ class LaserQuestStore {
   }
 
   public async addFormula(formula: LaserFormula) {
+    if (formula.availableOptionIds !== undefined) {
+      this.formulaOptionsMap = {
+        ...this.formulaOptionsMap,
+        [formula.id]: [...formula.availableOptionIds],
+      };
+    }
+
     try {
       const response = await fetch('/api/formulas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formula)
       });
-      
+
       if (response.ok) {
+        const created = await response.json().catch(() => null);
+        if (created?.id && formula.availableOptionIds !== undefined) {
+          this.formulaOptionsMap = {
+            ...this.formulaOptionsMap,
+            [created.id]: [...formula.availableOptionIds],
+          };
+          this.saveToStorage();
+        }
         await this.refreshFormulasFromStripe();
       } else {
         console.error("Erreur serveur lors de la création sur Stripe");
+        const exists = this.formulas.some((f) => f.id === formula.id);
+        this.formulas = exists
+          ? this.formulas.map((f) => (f.id === formula.id ? formula : f))
+          : [...this.formulas, formula];
+        this.saveToStorage();
       }
     } catch (error) {
       console.error("Impossible de joindre l'API pour créer la formule :", error);
+      const exists = this.formulas.some((f) => f.id === formula.id);
+      this.formulas = exists
+        ? this.formulas.map((f) => (f.id === formula.id ? formula : f))
+        : [...this.formulas, formula];
+      this.saveToStorage();
     }
   }
 
   public async updateFormula(id: string, updates: Partial<LaserFormula>) {
+    if (updates.availableOptionIds !== undefined) {
+      this.formulaOptionsMap = {
+        ...this.formulaOptionsMap,
+        [id]: [...updates.availableOptionIds],
+      };
+    }
+
+    // Mise à jour optimiste locale immédiate (conserve availableOptionIds même hors-ligne)
+    this.formulas = this.formulas.map((f) => (f.id === id ? { ...f, ...updates } : f));
+    this.saveToStorage();
+
     // Si l'ID ne commence pas par 'prod_', c'est une formule par défaut pas encore sur Stripe : on la crée sur Stripe
     if (!id.startsWith('prod_')) {
       const fullFormula = this.formulas.find(f => f.id === id);

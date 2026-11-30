@@ -4,9 +4,13 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Save, X, Tag, Users, Clock, Cake, ArrowUp, ArrowDown, EyeOff, Calendar } from 'lucide-react';
-import type { LaserFormula, PricingType } from '../types';
+import {
+  Plus, Edit2, Trash2, Save, X, Users, Clock, Cake, ArrowUp, ArrowDown,
+  EyeOff, Sparkles, Check, PackagePlus
+} from 'lucide-react';
+import type { BookingOption, LaserFormula, OptionPricingMode, OptionVatRate, PricingType } from '../types';
 import { laserStore, formatEuro, formatTableDuration, WEEKDAYS_CONFIG, formatFormulaRestrictionSummary } from '../services/store';
+import { OptionEditorForm } from './OptionEditorForm';
 
 const TABLE_DURATION_OPTIONS = [
   { value: 30, label: '30 min' },
@@ -18,12 +22,16 @@ const TABLE_DURATION_OPTIONS = [
 ];
 
 export const FormulasManager: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'formulas' | 'options'>('formulas');
   const [formulas, setFormulas] = useState<LaserFormula[]>(laserStore.getFormulas());
+  const [options, setOptions] = useState<BookingOption[]>(laserStore.getOptions());
   const [editingFormula, setEditingFormula] = useState<Partial<LaserFormula> | null>(null);
+  const [editingOption, setEditingOption] = useState<Partial<BookingOption> | null>(null);
 
   useEffect(() => {
     const unsub = laserStore.subscribe(() => {
       setFormulas(laserStore.getFormulas());
+      setOptions(laserStore.getOptions());
     });
     
     // Déclenche l'appel vers l'API Stripe au montage du composant
@@ -38,6 +46,7 @@ export const FormulasManager: React.FC = () => {
       pricingType: formula.pricingType || (formula.type === 'birthday' ? 'flat_pack' : 'per_player'),
       includedPlayers: formula.includedPlayers ?? formula.minPlayers,
       extraPlayerPrice: formula.extraPlayerPrice ?? 0,
+      availableOptionIds: formula.availableOptionIds ? [...formula.availableOptionIds] : [],
       hasTimeRestriction: formula.hasTimeRestriction || false,
       allowedDaysOfWeek: formula.allowedDaysOfWeek || [],
       allowedStartTime: formula.allowedStartTime || '',
@@ -63,6 +72,7 @@ export const FormulasManager: React.FC = () => {
       tableDurationMinutes: 0,
       description: '',
       perks: [],
+      availableOptionIds: [],
       isActive: true, // Publié par défaut
       hasTimeRestriction: false,
       allowedDaysOfWeek: [],
@@ -71,6 +81,69 @@ export const FormulasManager: React.FC = () => {
       validFromDate: '',
       validUntilDate: '',
     });
+  };
+
+  const toggleFormulaOption = (optionId: string) => {
+    if (!editingFormula) return;
+    const current = editingFormula.availableOptionIds || [];
+    const next = current.includes(optionId)
+      ? current.filter((id) => id !== optionId)
+      : [...current, optionId];
+    setEditingFormula({ ...editingFormula, availableOptionIds: next });
+  };
+
+  const handleCreateOption = () => {
+    setEditingOption({
+      id: `opt-${Date.now()}`,
+      name: '',
+      description: '',
+      priceTtc: 0,
+      pricingMode: 'flat',
+      vatRate: 20,
+      hiboutikProductId: '',
+      defaultSelected: false,
+      allowQuantity: false,
+      maxQuantity: 5,
+      active: true,
+    });
+  };
+
+  const handleEditOption = (option: BookingOption) => {
+    setEditingOption({
+      ...option,
+      description: option.description || '',
+      hiboutikProductId: option.hiboutikProductId || '',
+      maxQuantity: option.maxQuantity ?? 5,
+    });
+  };
+
+  const handleSaveOption = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOption || !editingOption.name?.trim()) return;
+    laserStore.saveOption({
+      id: editingOption.id || `opt-${Date.now()}`,
+      name: editingOption.name.trim(),
+      description: editingOption.description?.trim() || undefined,
+      priceTtc: Math.max(0, Number(editingOption.priceTtc) || 0),
+      pricingMode: (editingOption.pricingMode || 'flat') as OptionPricingMode,
+      vatRate: (editingOption.vatRate ?? 20) as OptionVatRate,
+      hiboutikProductId: editingOption.hiboutikProductId?.trim() || undefined,
+      defaultSelected: Boolean(editingOption.defaultSelected),
+      allowQuantity: Boolean(editingOption.allowQuantity),
+      maxQuantity: editingOption.allowQuantity ? Math.max(1, Number(editingOption.maxQuantity) || 5) : 1,
+      active: editingOption.active !== false,
+    });
+    setEditingOption(null);
+  };
+
+  const handleToggleOptionActive = (option: BookingOption) => {
+    laserStore.saveOption({ ...option, active: !option.active });
+  };
+
+  const handleDeleteOption = (id: string) => {
+    if (window.confirm('Supprimer cette option ? Elle sera aussi retirée des formules associées.')) {
+      laserStore.deleteOption(id);
+    }
   };
 
   const toggleAllowedDay = (day: number) => {
@@ -362,6 +435,89 @@ export const FormulasManager: React.FC = () => {
               <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Avantages (Perks) - 1 par ligne</label>
               <textarea rows={4} value={(editingFormula.perks || []).join('\n')} onChange={handlePerksChange} placeholder="Ex: 2 sessions de Laser Game&#10;Table privatisée dédiée..." className="w-full px-3 py-2 text-sm rounded-lg border resize-none" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} />
             </div>
+
+            {/* Bloc : Options disponibles sur cette formule */}
+            <div className="md:col-span-2 p-4 rounded-xl border space-y-3" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                  <div>
+                    <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                      Options disponibles sur cette formule
+                    </div>
+                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Cliquez pour ajouter ou retirer en un clic les options du catalogue autorisées sur cette formule.
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full" style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--accent-primary)' }}>
+                  {(editingFormula.availableOptionIds || []).length} sélectionnée{(editingFormula.availableOptionIds || []).length > 1 ? 's' : ''}
+                </span>
+              </div>
+
+              {options.length === 0 ? (
+                <div className="text-xs p-3 rounded-lg border border-dashed text-center" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+                  Aucune option dans le catalogue. Créez-en dans l'onglet « Créateur d'options ».
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  {options.map((opt) => {
+                    const isSelected = (editingFormula.availableOptionIds || []).includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => toggleFormulaOption(opt.id)}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-start justify-between gap-2 ${!opt.active ? 'opacity-60' : ''}`}
+                        style={{
+                          backgroundColor: isSelected ? 'rgba(239, 68, 68, 0.10)' : 'var(--bg-surface)',
+                          borderColor: isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                        }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                              {opt.name}
+                            </span>
+                            {opt.priceTtc === 0 ? (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">
+                                Inclus
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--accent-primary)' }}>
+                                +{formatEuro(opt.priceTtc)}{opt.pricingMode === 'per_player' ? '/j.' : ''}
+                              </span>
+                            )}
+                            {!opt.active && (
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-zinc-700/60 text-zinc-300">
+                                Inactive
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] mt-1 flex flex-wrap gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                            <span>{opt.pricingMode === 'per_player' ? 'Par joueur' : 'Forfait'}</span>
+                            <span>·</span>
+                            <span>TVA {opt.vatRate}%</span>
+                            {opt.defaultSelected && <span>· Par défaut</span>}
+                            {opt.allowQuantity && <span>· Qté max {opt.maxQuantity ?? 5}</span>}
+                          </div>
+                        </div>
+                        <div
+                          className="w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5"
+                          style={{
+                            backgroundColor: isSelected ? 'var(--accent-primary)' : 'transparent',
+                            borderColor: isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                            color: 'var(--accent-contrast)',
+                          }}
+                        >
+                          {isSelected && <Check className="w-3.5 h-3.5" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex justify-end pt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -374,18 +530,104 @@ export const FormulasManager: React.FC = () => {
     );
   }
 
+  if (editingOption) {
+    return (
+      <OptionEditorForm
+        option={editingOption}
+        isExisting={options.some((o) => o.id === editingOption.id)}
+        onChange={setEditingOption}
+        onSubmit={handleSaveOption}
+        onCancel={() => setEditingOption(null)}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
-      <div className="flex items-center justify-between pb-6 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
         <div>
-          <h2 className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Gestion des Formules</h2>
-          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Créez ou modifiez les offres proposées à vos clients.</p>
+          <h2 className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            {activeTab === 'formulas' ? 'Gestion des Formules' : "Créateur d'options"}
+          </h2>
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+            {activeTab === 'formulas'
+              ? 'Créez ou modifiez les offres proposées à vos clients et associez leurs options.'
+              : 'Créez des options réutilisables (payantes ou incluses à 0 €) à activer formule par formule.'}
+          </p>
         </div>
-        <button onClick={handleCreate} className="flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 16px var(--accent-glow)' }}>
-          <Plus className="w-4 h-4" /> Nouvelle Formule
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1 p-1 rounded-xl border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+            <button type="button" onClick={() => setActiveTab('formulas')} className="px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer" style={{ backgroundColor: activeTab === 'formulas' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'formulas' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>
+              Formules ({formulas.length})
+            </button>
+            <button type="button" onClick={() => setActiveTab('options')} className="px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5" style={{ backgroundColor: activeTab === 'options' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'options' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>
+              <Sparkles className="w-3.5 h-3.5" /> Créateur d'options ({options.length})
+            </button>
+          </div>
+          {activeTab === 'formulas' ? (
+            <button onClick={handleCreate} className="flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 16px var(--accent-glow)' }}>
+              <Plus className="w-4 h-4" /> Nouvelle Formule
+            </button>
+          ) : (
+            <button onClick={handleCreateOption} className="flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 16px var(--accent-glow)' }}>
+              <PackagePlus className="w-4 h-4" /> Nouvelle Option
+            </button>
+          )}
+        </div>
       </div>
 
+      {activeTab === 'options' ? (
+        options.length === 0 ? (
+          <div className="p-10 rounded-2xl border border-dashed text-center space-y-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}>
+            <Sparkles className="w-8 h-8 mx-auto opacity-60" style={{ color: 'var(--accent-primary)' }} />
+            <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Aucune option configurée</div>
+            <button onClick={handleCreateOption} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg cursor-pointer" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)' }}>
+              <Plus className="w-4 h-4" /> Créer une option
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {options.map((option) => (
+              <div key={option.id} className={`p-4 rounded-xl border flex flex-col justify-between transition-opacity ${option.active ? 'opacity-100' : 'opacity-60'}`} style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+                <div>
+                  <div className="flex justify-between items-start gap-2 mb-2">
+                    <h3 className="font-bold text-base" style={{ color: 'var(--text-primary)' }}>{option.name}</h3>
+                    <div className="text-right shrink-0">
+                      {option.priceTtc === 0 ? (
+                        <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-400">Inclus</span>
+                      ) : (
+                        <>
+                          <div className="text-lg font-black font-mono tracking-tight" style={{ color: 'var(--text-primary)' }}>{formatEuro(option.priceTtc)}</div>
+                          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{option.pricingMode === 'per_player' ? 'par joueur' : 'forfait'}</div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[10px] uppercase font-semibold mb-3">
+                    {!option.active && <span className="px-2 py-0.5 rounded flex items-center gap-1 bg-amber-500/20 text-amber-400"><EyeOff className="w-3 h-3" /> Inactive</span>}
+                    <span className="px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>{option.pricingMode === 'per_player' ? 'Par joueur' : 'Forfait'}</span>
+                    <span className="px-2 py-0.5 rounded font-mono" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>TVA {option.vatRate}%</span>
+                    {option.defaultSelected && <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400">Par défaut</span>}
+                    {option.allowQuantity && <span className="px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-primary)' }}>Qté max {option.maxQuantity ?? 5}</span>}
+                    {option.hiboutikProductId && <span className="px-2 py-0.5 rounded font-mono" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>Hiboutik #{option.hiboutikProductId}</span>}
+                  </div>
+                  {option.description && <p className="text-xs line-clamp-2" style={{ color: 'var(--text-muted)' }}>{option.description}</p>}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-4 mt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+                    <input type="checkbox" checked={option.active} onChange={() => handleToggleOptionActive(option)} className="w-4 h-4 rounded accent-emerald-500 cursor-pointer" />
+                    <span>{option.active ? 'Active' : 'Désactivée'}</span>
+                  </label>
+                  <div className="flex gap-1">
+                    <button onClick={() => handleEditOption(option)} className="p-2 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer" title="Modifier"><Edit2 className="w-4 h-4" /></button>
+                    <button onClick={() => handleDeleteOption(option.id)} className="p-2 rounded text-red-400 hover:text-red-300 hover:bg-red-950/30 cursor-pointer" title="Supprimer"><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {formulas.map((formula, index) => (
           <div key={formula.id} className={`p-4 rounded-xl border flex flex-col justify-between transition-opacity ${formula.isActive === false ? 'opacity-60' : 'opacity-100'}`} style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
@@ -414,6 +656,11 @@ export const FormulasManager: React.FC = () => {
                 </span>
                 <span className="px-2 py-0.5 rounded flex items-center gap-1" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}><Users className="w-3 h-3" /> Min {formula.minPlayers}</span>
                 {formula.includesTable && <span className="px-2 py-0.5 rounded flex items-center gap-1" style={{ backgroundColor: 'rgba(239, 68, 68, 0.15)', color: 'var(--accent-primary)' }}><Cake className="w-3 h-3" /> Table {formatTableDuration(formula.tableDurationMinutes)}</span>}
+                {(formula.availableOptionIds?.length ?? 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded flex items-center gap-1 bg-sky-500/15 text-sky-400">
+                    <Sparkles className="w-3 h-3" /> {formula.availableOptionIds!.length} option{formula.availableOptionIds!.length > 1 ? 's' : ''}
+                  </span>
+                )}
                 {formatFormulaRestrictionSummary(formula, false) && (
                   <span className="px-2 py-0.5 rounded flex items-center gap-1 bg-amber-500/15 text-amber-400">
                     <Clock className="w-3 h-3" /> {formatFormulaRestrictionSummary(formula, false)}
@@ -444,6 +691,7 @@ export const FormulasManager: React.FC = () => {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 };
