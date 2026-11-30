@@ -11,6 +11,7 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss()],
   },
-  output: 'static',
+  // Modification : passage en mode serveur pour sécuriser l'API Stripe
+  output: 'server',
   adapter: netlify(),
 });

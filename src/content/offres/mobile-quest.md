@@ -6,7 +6,6 @@ price: 150
 unit: "sur devis (forfait base)"
 minPlayers: 8
 duration: "Demi-journée ou Journée"
-guidapActivityId: "mobile-quest"
 badge: "Déplacement 65 & alentours"
 order: 5
 ---

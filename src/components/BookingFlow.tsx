@@ -1,0 +1,693 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import {
+  Calendar, Clock, Users, CreditCard, CheckCircle2, ChevronRight,
+  Shield, Sparkles, QrCode, Printer, RotateCcw, Cake, Crosshair, ArrowRight, Info, Lock, PhoneCall
+} from 'lucide-react';
+import type { LaserFormula, TimeSlot, CustomerDetails, BookingRecord, ArenaConfig } from '../types';
+import {
+  laserStore, DEFAULT_FORMULAS, DEFAULT_ADDONS, generateDailySlots, getTodayString, formatEuro,
+  calculateFormulaCost, formatTableDuration, formatFormulaRestrictionSummary,
+  checkFormulaDateEligibility, isSlotAllowedForFormula
+} from '../services/store';
+
+export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => void; isAdmin?: boolean }> = ({ onBookingCompleted, isAdmin = false }) => {
+  const [step, setStep] = useState<number>(1);
+  const [formulaFilter, setFormulaFilter] = useState<'all' | 'session' | 'birthday'>('all');
+  const [selectedFormula, setSelectedFormula] = useState<LaserFormula>(DEFAULT_FORMULAS[1]); 
+  const [selectedDate, setSelectedDate] = useState<string>(getTodayString());
+  const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
+  const [playersCount, setPlayersCount] = useState<number>(4);
+  const [childName, setChildName] = useState<string>('');
+  const [childAge, setChildAge] = useState<number>(11);
+  const [selectedAddons, setSelectedAddons] = useState<{ [id: string]: number }>({});
+  const [customer, setCustomer] = useState<CustomerDetails>({ fullName: '', email: '', phone: '', notes: '' });
+
+  // Mode Administrateur : Paiement sur place
+  const [isPayOnSite, setIsPayOnSite] = useState<boolean>(false);
+
+  // Payment State
+  const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
+  const [completedBooking, setCompletedBooking] = useState<BookingRecord | null>(null);
+
+  // Store state
+  const [arenaConfig, setArenaConfig] = useState<ArenaConfig>(laserStore.getArenaConfig());
+  const [bookings, setBookings] = useState<BookingRecord[]>(laserStore.getBookings());
+  const [blockedDates, setBlockedDates] = useState<string[]>(laserStore.getBlockedDates());
+  const [blockedSlotsForDate, setBlockedSlotsForDate] = useState<string[]>(laserStore.getBlockedSlotsForDate(selectedDate));
+  const [formulas, setFormulas] = useState<LaserFormula[]>(laserStore.getFormulas());
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = laserStore.subscribe(() => {
+      setArenaConfig(laserStore.getArenaConfig());
+      setBookings(laserStore.getBookings());
+      setBlockedDates(laserStore.getBlockedDates());
+      setBlockedSlotsForDate(laserStore.getBlockedSlotsForDate(selectedDate));
+      setFormulas(laserStore.getFormulas());
+    });
+
+    // Charge le catalogue Stripe au montage du tunnel
+    laserStore.refreshFormulasFromStripe();
+
+    // Vérifie le retour depuis Stripe Checkout
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const checkoutState = params.get('checkout');
+      const sessionId = params.get('session_id');
+
+      if (checkoutState === 'success' && sessionId) {
+        setIsProcessingPayment(true);
+        fetch(`/api/checkout?session_id=${encodeURIComponent(sessionId)}`)
+          .then((res) => res.json())
+          .then((data) => {
+            if (data.paid && data.metadata) {
+              const currentFormulas = laserStore.getFormulas();
+              const matchedFormula =
+                currentFormulas.find((f) => f.id === data.metadata.formulaId) || DEFAULT_FORMULAS[1];
+
+              const newBooking = laserStore.addBooking({
+                formula: matchedFormula,
+                date: data.metadata.date,
+                timeSlot: data.metadata.timeSlot,
+                playersCount: parseInt(data.metadata.playersCount || '1', 10),
+                customer: {
+                  fullName: data.metadata.customerName || 'Client Stripe',
+                  email: data.customerEmail || '',
+                  phone: data.metadata.customerPhone || '',
+                  notes: data.metadata.customerNotes || undefined,
+                  childName: data.metadata.childName || undefined,
+                  childAge: data.metadata.childAge ? parseInt(data.metadata.childAge, 10) : undefined,
+                },
+                addons: [],
+                totalAmount: data.amountTotal,
+                cardBrand: data.cardBrand,
+                last4: data.last4,
+                stripePaymentId: data.stripePaymentId,
+              });
+
+              setCompletedBooking(newBooking);
+              setStep(5);
+              if (onBookingCompleted) onBookingCompleted(newBooking);
+              window.history.replaceState({}, '', window.location.pathname);
+            } else {
+              setPaymentError('Le paiement Stripe n’a pas pu être confirmé.');
+            }
+          })
+          .catch(() => {
+            setPaymentError('Impossible de vérifier la session de paiement Stripe.');
+          })
+          .finally(() => {
+            setIsProcessingPayment(false);
+          });
+      } else if (checkoutState === 'cancelled') {
+        setPaymentError('Le paiement a été annulé. Vous pouvez réessayer à tout moment.');
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    setBlockedSlotsForDate(laserStore.getBlockedSlotsForDate(selectedDate));
+  }, [selectedDate]);
+
+  useEffect(() => {
+    if (playersCount < selectedFormula.minPlayers) {
+      setPlayersCount(selectedFormula.minPlayers);
+    }
+  }, [selectedFormula, playersCount]);
+
+  const allDailySlots: TimeSlot[] = generateDailySlots(
+    selectedDate,
+    arenaConfig,
+    bookings,
+    blockedSlotsForDate,
+    blockedDates.includes(selectedDate)
+  );
+
+  const selectedDateEligibility = checkFormulaDateEligibility(selectedFormula, selectedDate);
+  const availableSlots: TimeSlot[] = allDailySlots.filter((slot) =>
+    isSlotAllowedForFormula(selectedFormula, slot)
+  );
+
+  const nextDays = Array.from({ length: 31 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const dateStr = `${y}-${m}-${day}`;
+    const weekday = d.toLocaleDateString('fr-FR', { weekday: 'short' });
+    const dayNum = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+    return { dateStr, weekday, dayNum, isToday: i === 0 };
+  });
+
+  useEffect(() => {
+    if (selectedSlot && !availableSlots.some((s) => s.id === selectedSlot.id)) {
+      setSelectedSlot(null);
+    }
+  }, [selectedDate, selectedFormula]);
+
+  const baseCost = calculateFormulaCost(selectedFormula, playersCount);
+  const addonsCost = DEFAULT_ADDONS.reduce((sum, addon) => sum + (selectedAddons[addon.id] || 0) * addon.price, 0);
+  const totalAmount = baseCost + addonsCost;
+
+  const handleAddonQty = (id: string, delta: number) => {
+    const current = selectedAddons[id] || 0;
+    setSelectedAddons({ ...selectedAddons, [id]: Math.max(0, current + delta) });
+  };
+
+  const handleConfirmPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSlot) return;
+
+    setPaymentError(null);
+    setIsProcessingPayment(true);
+
+    const addonsPayload = DEFAULT_ADDONS.filter((a) => (selectedAddons[a.id] || 0) > 0).map((a) => ({
+      id: a.id, name: a.name, quantity: selectedAddons[a.id], unitPrice: a.price,
+    }));
+
+    const customerPayload: CustomerDetails = {
+      ...customer,
+      childName: selectedFormula.includesTable ? childName : undefined,
+      childAge: selectedFormula.includesTable ? childAge : undefined,
+    };
+
+    // Mode Admin : réservation téléphonique avec paiement sur place
+    if (isAdmin && isPayOnSite) {
+      const newBooking = laserStore.addBooking({
+        formula: selectedFormula,
+        date: selectedDate,
+        timeSlot: selectedSlot.startTime,
+        playersCount,
+        customer: customerPayload,
+        addons: addonsPayload,
+        totalAmount,
+        cardBrand: 'Sur place',
+        last4: '---',
+      });
+
+      setCompletedBooking(newBooking);
+      setIsProcessingPayment(false);
+      setStep(5);
+      if (onBookingCompleted) onBookingCompleted(newBooking);
+      return;
+    }
+
+    // Paiement en ligne via Stripe Checkout
+    try {
+      const response = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          formula: selectedFormula,
+          date: selectedDate,
+          timeSlot: selectedSlot.startTime,
+          playersCount,
+          customer: customerPayload,
+          addons: addonsPayload,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.url) {
+        throw new Error(data.error || 'Impossible d’initialiser la session Stripe Checkout.');
+      }
+
+      window.location.href = data.url;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Erreur de connexion avec Stripe.';
+      setPaymentError(message);
+      setIsProcessingPayment(false);
+    }
+  };
+
+  const handleReset = () => {
+    setStep(1);
+    setSelectedSlot(null);
+    setCompletedBooking(null);
+    setCustomer({ fullName: '', email: '', phone: '', notes: '' });
+    setPaymentError(null);
+    setIsPayOnSite(false);
+  };
+
+  return (
+    <div className="space-y-8 max-w-5xl mx-auto">
+      {/* Stepper Header */}
+      {step < 5 && (
+        <div className="flex items-center justify-between pb-6 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg" style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--accent-primary)' }}>
+              <Crosshair className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-extrabold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+                {isAdmin ? 'Saisie de Réservation (Équipe)' : 'Réservation de Session'}
+              </h1>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Choisissez votre formule, votre créneau horaire et vos options en direct</p>
+            </div>
+          </div>
+          <div className="hidden sm:flex items-center gap-2 text-xs font-medium">
+            <span style={{ color: step >= 1 ? 'var(--accent-primary)' : 'var(--text-muted)' }}>1. Formule</span>
+            <ChevronRight className="w-3.5 h-3.5 text-muted opacity-40" />
+            <span style={{ color: step >= 2 ? 'var(--accent-primary)' : 'var(--text-muted)' }}>2. Créneau</span>
+            <ChevronRight className="w-3.5 h-3.5 text-muted opacity-40" />
+            <span style={{ color: step >= 3 ? 'var(--accent-primary)' : 'var(--text-muted)' }}>3. Joueurs</span>
+            <ChevronRight className="w-3.5 h-3.5 text-muted opacity-40" />
+            <span style={{ color: step >= 4 ? 'var(--accent-primary)' : 'var(--text-muted)' }}>4. Validation</span>
+          </div>
+        </div>
+      )}
+
+      {/* ÉTAPE 1 : Formule */}
+      {step === 1 && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Étape 1 : Sélectionnez la Formule</h2>
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-xl border" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <button onClick={() => setFormulaFilter('all')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${formulaFilter === 'all' ? 'shadow-sm' : ''}`} style={{ backgroundColor: formulaFilter === 'all' ? 'var(--accent-primary)' : 'transparent', color: formulaFilter === 'all' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Toutes</button>
+              <button onClick={() => setFormulaFilter('session')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${formulaFilter === 'session' ? 'shadow-sm' : ''}`} style={{ backgroundColor: formulaFilter === 'session' ? 'var(--accent-primary)' : 'transparent', color: formulaFilter === 'session' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Sessions Simples</button>
+              <button onClick={() => setFormulaFilter('birthday')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${formulaFilter === 'birthday' ? 'shadow-sm' : ''}`} style={{ backgroundColor: formulaFilter === 'birthday' ? 'var(--accent-primary)' : 'transparent', color: formulaFilter === 'birthday' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Les Packs</button>
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {formulas.filter(f => f.isActive !== false).filter((f) => formulaFilter === 'all' || f.type === formulaFilter).map((formula) => {
+              const isSelected = selectedFormula.id === formula.id;
+              const totalGameMinutes = formula.gamesCount * arenaConfig.gameDurationMinutes;
+              return (
+                <div 
+                  key={formula.id} 
+                  onClick={() => {
+                    setSelectedFormula(formula);
+                    const currentCheck = checkFormulaDateEligibility(formula, selectedDate);
+                    if (!currentCheck.allowed || blockedDates.includes(selectedDate)) {
+                      const firstValid = nextDays.find(
+                        (d) => !blockedDates.includes(d.dateStr) && checkFormulaDateEligibility(formula, d.dateStr).allowed
+                      );
+                      if (firstValid) {
+                        setSelectedDate(firstValid.dateStr);
+                      }
+                    }
+                    setSelectedSlot(null);
+                    setStep(2);
+                  }} 
+                  className="p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between group" 
+                  style={{ backgroundColor: 'var(--bg-surface)', borderColor: isSelected ? 'var(--border-focus)' : 'var(--border-subtle)', boxShadow: isSelected ? '0 0 18px var(--accent-glow)' : 'none' }}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-extrabold text-base" style={{ color: 'var(--text-primary)' }}>{formula.name}</h3>
+                          {formula.includesTable && <span className="flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'rgba(239, 68, 68, 0.15)', color: 'var(--accent-primary)' }}><Cake className="w-3 h-3" />Table incluse</span>}
+                        </div>
+                        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{formula.tagline}</p>
+                        {formatFormulaRestrictionSummary(formula, true) && (
+                          <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>{formatFormulaRestrictionSummary(formula, true)}</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-lg font-black font-mono tracking-tight" style={{ color: 'var(--text-primary)' }}>
+                          {formula.pricingType === 'flat_pack'
+                            ? `Forfait ${formatEuro(formula.pricePerPlayer)}`
+                            : formatEuro(formula.pricePerPlayer)}
+                        </div>
+                        <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                          {formula.pricingType === 'flat_pack'
+                            ? `jusqu'à ${formula.includedPlayers ?? formula.minPlayers} joueurs`
+                            : 'par joueur'}
+                        </div>
+                        {formula.pricingType === 'flat_pack' && (formula.extraPlayerPrice ?? 0) > 0 && (
+                          <div className="text-[10px] font-semibold mt-0.5" style={{ color: 'var(--accent-primary)' }}>
+                            +{formatEuro(formula.extraPlayerPrice ?? 0)} / joueur supp.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-xs mb-4 line-clamp-2" style={{ color: 'var(--text-muted)' }}>{formula.description}</p>
+                    <div className="space-y-1.5 pt-3 border-t text-xs mb-4" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <div className="flex items-center gap-2" style={{ color: 'var(--text-primary)' }}><Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} /><span>{formula.gamesCount} parties ({totalGameMinutes} min)</span></div>
+                      {formula.includesTable && <div className="flex items-center gap-2" style={{ color: 'var(--text-primary)' }}><Users className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} /><span>Table privatisée ({formatTableDuration(formula.tableDurationMinutes)}) · Min. {formula.minPlayers} joueurs</span></div>}
+                      {formula.perks.slice(1, 3).map((perk, idx) => <div key={idx} className="flex items-center gap-2" style={{ color: 'var(--text-muted)' }}><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /><span>{perk}</span></div>)}
+                    </div>
+                  </div>
+                  <button className="w-full py-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider flex items-center justify-center gap-2" style={{ backgroundColor: isSelected ? 'var(--accent-primary)' : 'var(--bg-elevated)', color: isSelected ? 'var(--accent-contrast)' : 'var(--text-primary)', border: isSelected ? 'none' : '1px solid var(--border-subtle)' }}>
+                    {isSelected ? 'Formule Sélectionnée' : 'Choisir cette formule'}<ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ÉTAPE 2 : Créneaux */}
+      {step === 2 && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Étape 2 : Date & Créneau Horaire</h2>
+            </div>
+            <button onClick={() => setStep(1)} className="text-xs underline cursor-pointer" style={{ color: 'var(--text-muted)' }}>Changer de formule</button>
+          </div>
+
+          {formatFormulaRestrictionSummary(selectedFormula, true) && (
+            <div className="p-3.5 rounded-xl border flex items-center gap-2.5 text-xs bg-amber-500/10 border-amber-500/30 text-amber-300">
+              <Clock className="w-4 h-4 shrink-0 text-amber-400" />
+              <div>
+                <strong>Conditions de la formule « {selectedFormula.name} » :</strong> {formatFormulaRestrictionSummary(selectedFormula, true)}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+            {nextDays.map((day) => {
+              const isSelected = selectedDate === day.dateStr;
+              const isBlocked = blockedDates.includes(day.dateStr);
+              const dateEligibility = checkFormulaDateEligibility(selectedFormula, day.dateStr);
+              const isIneligible = !dateEligibility.allowed;
+              const isDisabled = (isBlocked || isIneligible) && !isAdmin;
+
+              return (
+                <button
+                  key={day.dateStr}
+                  disabled={isDisabled}
+                  onClick={() => {
+                    setSelectedDate(day.dateStr);
+                    setSelectedSlot(null);
+                  }}
+                  title={isIneligible ? dateEligibility.reason : undefined}
+                  className="p-3 rounded-xl border text-center transition-all relative flex flex-col items-center justify-center"
+                  style={{
+                    backgroundColor: isSelected
+                      ? 'var(--bg-elevated)'
+                      : isBlocked || isIneligible
+                      ? 'rgba(239, 68, 68, 0.05)'
+                      : 'var(--bg-surface)',
+                    borderColor: isSelected
+                      ? 'var(--border-focus)'
+                      : isBlocked || isIneligible
+                      ? 'rgba(239, 68, 68, 0.2)'
+                      : 'var(--border-subtle)',
+                    boxShadow: isSelected ? '0 0 12px var(--accent-glow)' : 'none',
+                    opacity: isDisabled ? 0.45 : 1,
+                    cursor: isDisabled ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <div className="text-[11px] uppercase tracking-wider mb-0.5" style={{ color: isSelected ? 'var(--accent-primary)' : 'var(--text-muted)' }}>{day.weekday}</div>
+                  <div className="text-sm font-bold font-mono" style={{ color: 'var(--text-primary)' }}>{day.dayNum}</div>
+                  {isBlocked ? (
+                    <div className="text-[9px] mt-1 font-semibold text-red-500 flex items-center gap-1"><Lock className="w-2.5 h-2.5" /> FERMÉ</div>
+                  ) : isIneligible ? (
+                    <div className="text-[9px] mt-1 font-semibold text-amber-400">Hors offre</div>
+                  ) : day.isToday && (
+                    <div className="text-[9px] mt-1 font-semibold text-emerald-400">Aujourd'hui</div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
+              <span>Créneaux disponibles le {selectedDate} :</span>
+              <span>Jauge maximale : {arenaConfig.maxVests} vestes</span>
+            </div>
+
+            {blockedDates.includes(selectedDate) && !isAdmin ? (
+              <div className="p-8 text-center rounded-xl border border-red-900/30 bg-red-950/10 text-red-400 text-sm font-semibold">
+                <Lock className="w-6 h-6 mx-auto mb-2 text-red-500" />
+                Ce jour est fermé à la réservation.
+              </div>
+            ) : !selectedDateEligibility.allowed && !isAdmin ? (
+              <div className="p-8 text-center rounded-xl border border-amber-500/30 bg-amber-950/10 text-amber-300 text-sm font-semibold space-y-1">
+                <Clock className="w-6 h-6 mx-auto mb-2 text-amber-400" />
+                <div>{selectedDateEligibility.reason}</div>
+                <div className="text-xs font-normal text-amber-400/80">Veuillez sélectionner l'un des jours autorisés dans le calendrier ci-dessus.</div>
+              </div>
+            ) : availableSlots.length === 0 ? (
+              <div className="p-8 text-center rounded-xl border border-zinc-800 bg-zinc-950/40 text-zinc-400 text-sm font-semibold">
+                Aucun créneau horaire ne correspond à la plage autorisée pour cette formule ce jour-là.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                {availableSlots.map((slot) => {
+                  const isSelected = selectedSlot?.id === slot.id;
+                  const isClosed = slot.status === 'closed';
+                  const isFull = slot.bookedVests >= slot.maxVests;
+                  const tablesAvailable = slot.totalBirthdayTables - slot.bookedBirthdayTables;
+                  const birthdayBlocked = selectedFormula.includesTable && tablesAvailable <= 0;
+                  const disabled = (isClosed || isFull || birthdayBlocked) && !isAdmin; // Admin peut forcer le créneau
+
+                  let badgeLabel = `${slot.maxVests - slot.bookedVests} vestes`;
+                  if (isClosed) badgeLabel = 'Fermé / Bloqué';
+                  else if (isFull || birthdayBlocked) badgeLabel = 'Complet';
+
+                  return (
+                    <button key={slot.id} disabled={disabled} onClick={() => setSelectedSlot(slot)} className="p-3.5 rounded-xl border text-center transition-all cursor-pointer relative" style={{ backgroundColor: isSelected ? 'var(--bg-elevated)' : 'var(--bg-surface)', borderColor: isSelected ? 'var(--border-focus)' : 'var(--border-subtle)', boxShadow: isSelected ? '0 0 15px var(--accent-glow)' : 'none', opacity: disabled ? 0.4 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}>
+                      <div className="text-lg font-bold font-mono tracking-tight mb-0.5" style={{ color: isSelected ? 'var(--accent-primary)' : 'var(--text-primary)' }}>{slot.startTime}</div>
+                      <div className="text-[11px] font-mono mb-2" style={{ color: 'var(--text-muted)' }}>Fin : {slot.endTime}</div>
+                      <div className="text-[10px] font-semibold px-2 py-0.5 rounded-full inline-block" style={{ backgroundColor: (isClosed || isFull || birthdayBlocked) ? 'rgba(239, 68, 68, 0.15)' : 'rgba(34, 197, 94, 0.15)', color: (isClosed || isFull || birthdayBlocked) ? '#f87171' : '#4ade80' }}>
+                        {badgeLabel}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <button onClick={() => setStep(1)} className="px-4 py-2.5 text-xs font-semibold rounded-xl border cursor-pointer" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>Retour</button>
+            <button disabled={!selectedSlot} onClick={() => setStep(3)} className="flex items-center gap-2 px-6 py-3 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: selectedSlot ? 'var(--accent-primary)' : 'var(--bg-elevated)', color: selectedSlot ? 'var(--accent-contrast)' : 'var(--text-muted)', boxShadow: selectedSlot ? '0 0 20px var(--accent-glow)' : 'none', cursor: selectedSlot ? 'pointer' : 'not-allowed' }}>
+              Étape Suivante : Participants <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ÉTAPE 3 : Joueurs & Options */}
+      {step === 3 && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div><h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Étape 3 : Participants</h2></div>
+            <button onClick={() => setStep(2)} className="text-xs underline cursor-pointer" style={{ color: 'var(--text-muted)' }}>Changer d'horaire ({selectedSlot?.startTime})</button>
+          </div>
+          <div className="p-5 rounded-2xl border space-y-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Nombre de Joueurs</div>
+                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {selectedFormula.pricingType === 'flat_pack'
+                    ? `Forfait ${formatEuro(selectedFormula.pricePerPlayer)} (jusqu'à ${selectedFormula.includedPlayers ?? selectedFormula.minPlayers} joueurs) · +${formatEuro(selectedFormula.extraPlayerPrice ?? 0)}/joueur supp.`
+                    : `Tarif : ${formatEuro(selectedFormula.pricePerPlayer)} / pers.`}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <button onClick={() => setPlayersCount(Math.max(selectedFormula.minPlayers, playersCount - 1))} className="w-9 h-9 rounded-xl border flex items-center justify-center font-bold text-base cursor-pointer" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>-</button>
+                <span className="text-xl font-bold font-mono w-8 text-center" style={{ color: 'var(--text-primary)' }}>{playersCount}</span>
+                <button onClick={() => setPlayersCount(Math.min(arenaConfig.maxVests, playersCount + 1))} className="w-9 h-9 rounded-xl border flex items-center justify-center font-bold text-base cursor-pointer" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>+</button>
+              </div>
+            </div>
+            {selectedFormula.includesTable && (
+              <div className="pt-4 border-t grid grid-cols-1 sm:grid-cols-2 gap-4" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Prénom de l'Enfant</label><input type="text" value={childName} onChange={(e) => setChildName(e.target.value)} className="w-full px-3 py-2 text-xs rounded-lg border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
+                <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Âge célébré</label><input type="number" min="6" max="18" value={childAge} onChange={(e) => setChildAge(Number(e.target.value))} className="w-full px-3 py-2 text-xs rounded-lg border font-mono" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
+              </div>
+            )}
+          </div>
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Options Additionnelles</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {DEFAULT_ADDONS.map((addon) => {
+                const qty = selectedAddons[addon.id] || 0;
+                return (
+                  <div key={addon.id} className="p-4 rounded-xl border flex flex-col justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-bold text-xs" style={{ color: 'var(--text-primary)' }}>{addon.name}</span>
+                        <span className="font-mono font-bold text-xs" style={{ color: 'var(--accent-primary)' }}>+{formatEuro(addon.price)}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Quantité :</span>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => handleAddonQty(addon.id, -1)} className="w-6 h-6 rounded flex items-center justify-center font-bold text-xs border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>-</button>
+                        <span className="text-xs font-mono font-bold w-4 text-center" style={{ color: 'var(--text-primary)' }}>{qty}</span>
+                        <button onClick={() => handleAddonQty(addon.id, 1)} className="w-6 h-6 rounded flex items-center justify-center font-bold text-xs border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>+</button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <button onClick={() => setStep(2)} className="px-4 py-2.5 text-xs font-semibold rounded-xl border cursor-pointer" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>Retour</button>
+            <button onClick={() => setStep(4)} className="flex items-center gap-2 px-6 py-3 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 20px var(--accent-glow)' }}>Validation ({formatEuro(totalAmount)}) <ArrowRight className="w-4 h-4" /></button>
+          </div>
+        </div>
+      )}
+
+      {/* ÉTAPE 4 : Paiement / Validation */}
+      {step === 4 && (
+        <form onSubmit={handleConfirmPayment} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-6">
+            <div className="p-5 rounded-2xl border space-y-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Coordonnées du Client</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Nom & Prénom *</label><input type="text" required value={customer.fullName} onChange={(e) => setCustomer({ ...customer, fullName: e.target.value })} className="w-full px-3 py-2 text-xs rounded-lg border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
+                <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Email (Si disponible)</label><input type="email" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} className="w-full px-3 py-2 text-xs rounded-lg border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
+                <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Téléphone *</label><input type="tel" required value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} className="w-full px-3 py-2 text-xs rounded-lg border font-mono" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
+                <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Remarques</label><input type="text" value={customer.notes} onChange={(e) => setCustomer({ ...customer, notes: e.target.value })} className="w-full px-3 py-2 text-xs rounded-lg border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
+              </div>
+            </div>
+
+            {isAdmin && (
+              <div className="p-4 rounded-xl border-2 flex items-center justify-between" style={{ borderColor: 'var(--accent-primary)', backgroundColor: 'rgba(239, 68, 68, 0.05)' }}>
+                <div className="flex items-center gap-3">
+                  <PhoneCall className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+                  <div>
+                    <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Réservation par Téléphone</h3>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Désactive la carte bancaire. Le client paiera sur place.</p>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" className="sr-only peer" checked={isPayOnSite} onChange={(e) => setIsPayOnSite(e.target.checked)} />
+                  <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-red-500"></div>
+                </label>
+              </div>
+            )}
+
+            {!isPayOnSite && (
+              <div className="p-5 rounded-2xl border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+                    <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Paiement Sécurisé via Stripe</h3>
+                  </div>
+                  <span className="text-[11px] px-2.5 py-1 rounded border font-semibold flex items-center gap-1" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+                    <Shield className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} /> Chiffrement SSL
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  En cliquant sur le bouton de paiement, vous serez redirigé vers l’interface officielle sécurisée <strong>Stripe Checkout</strong> pour régler votre session par Carte Bancaire, Apple Pay ou Google Pay.
+                </p>
+              </div>
+            )}
+
+            {paymentError && (
+              <div className="p-4 rounded-xl border text-xs font-semibold" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#f87171' }}>
+                {paymentError}
+              </div>
+            )}
+          </div>
+          <div className="space-y-4">
+            <div className="p-5 rounded-2xl border space-y-4" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <h3 className="text-sm font-bold pb-2 border-b" style={{ color: 'var(--text-primary)', borderColor: 'var(--border-subtle)' }}>Récapitulatif</h3>
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Formule :</span><span className="font-semibold text-right" style={{ color: 'var(--text-primary)' }}>{selectedFormula.name}</span></div>
+                <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Date :</span><span className="font-mono" style={{ color: 'var(--text-primary)' }}>{selectedDate}</span></div>
+                <div className="flex justify-between"><span style={{ color: 'var(--text-muted)' }}>Créneau :</span><span className="font-mono font-bold" style={{ color: 'var(--accent-primary)' }}>{selectedSlot?.startTime} - {selectedSlot?.endTime}</span></div>
+                <div className="flex justify-between">
+                  <span style={{ color: 'var(--text-muted)' }}>Joueurs :</span>
+                  <span className="font-mono text-right" style={{ color: 'var(--text-primary)' }}>
+                    {selectedFormula.pricingType === 'flat_pack'
+                      ? `${playersCount} joueurs (Forfait ${formatEuro(selectedFormula.pricePerPlayer)}${
+                          playersCount > (selectedFormula.includedPlayers ?? selectedFormula.minPlayers)
+                            ? ` + ${playersCount - (selectedFormula.includedPlayers ?? selectedFormula.minPlayers)} supp.`
+                            : ''
+                        })`
+                      : `${playersCount} (${formatEuro(selectedFormula.pricePerPlayer)}/pers)`}
+                  </span>
+                </div>
+              </div>
+              <div className="pt-3 border-t flex items-baseline justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
+                <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total :</span>
+                <span className="text-2xl font-black font-mono tracking-tight" style={{ color: 'var(--text-primary)' }}>{formatEuro(totalAmount)}</span>
+              </div>
+              <button type="submit" disabled={isProcessingPayment} className="w-full py-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 25px var(--accent-glow)' }}>
+                {isProcessingPayment ? 'Traitement...' : isPayOnSite ? `Valider (${formatEuro(totalAmount)} sur place)` : `Payer ${formatEuro(totalAmount)}`}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ÉTAPE 5 : Confirmation */}
+      {step === 5 && completedBooking && (
+        <div className="space-y-6 max-w-2xl mx-auto text-center">
+          {/* Règles CSS pour masquer le site et imprimer uniquement le ticket */}
+          <style>{`
+            @media print {
+              body * { visibility: hidden; }
+              .print-ticket, .print-ticket * { visibility: visible; }
+              .print-ticket { 
+                position: absolute; left: 0; top: 0; width: 100%; 
+                background: white !important; color: black !important;
+                box-shadow: none !important; border: 2px solid #ccc !important;
+              }
+              .print-ticket .text-zinc-400 { color: #666 !important; }
+              .print-ticket .bg-zinc-950 { background: transparent !important; }
+              .print-ticket .text-red-500, .print-ticket [style*="color: #ef4444"] { color: #dc2626 !important; border-color: #dc2626 !important; }
+              .print-hide { display: none !important; }
+            }
+          `}</style>
+
+          <div className="print-hide p-3 rounded-full w-14 h-14 mx-auto flex items-center justify-center" style={{ backgroundColor: 'rgba(34, 197, 94, 0.15)', color: '#4ade80' }}><CheckCircle2 className="w-8 h-8" /></div>
+          <div className="print-hide"><h2 className="text-2xl font-black tracking-tight" style={{ color: 'var(--text-primary)' }}>Mission Validée !</h2></div>
+          
+          <div className="print-ticket p-6 rounded-3xl border text-left space-y-5 relative overflow-hidden" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-focus)', boxShadow: '0 0 35px var(--accent-glow)' }}>
+            <div className="flex items-center justify-between pb-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div><span className="text-[10px] font-mono uppercase font-bold" style={{ color: 'var(--accent-primary)' }}>PASS OFFICIEL</span><div className="text-xl font-black font-mono tracking-tight" style={{ color: 'var(--text-primary)' }}>{completedBooking.bookingRef}</div></div>
+              {completedBooking.stripeCardBrand === 'Sur place' && (
+                 <span className="text-xs px-2.5 py-1 rounded font-semibold bg-amber-500/15 text-amber-400">À payer sur place</span>
+              )}
+            </div>
+            <div className="flex flex-col sm:flex-row items-center gap-6">
+              <div className="p-3 rounded-2xl bg-white border shrink-0 text-center shadow-lg"><div className="w-32 h-32 flex flex-col items-center justify-center bg-zinc-950 p-2 rounded-xl border border-red-500/40"><QrCode className="w-20 h-20 text-red-500" /><span className="text-[9px] font-mono text-zinc-400 mt-1">CHECK-IN QR</span></div></div>
+              
+              <div className="space-y-3 text-xs flex-1">
+                <div>
+                  <div className="text-[10px] uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>Date & Horaire</div>
+                  <div className="font-mono font-bold text-sm" style={{ color: 'var(--accent-primary)' }}>{completedBooking.date} à {completedBooking.timeSlot}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>Formule</div>
+                  <div className="font-bold text-sm" style={{ color: 'var(--text-primary)' }}>{completedBooking.formulaName} ({completedBooking.playersCount} joueurs)</div>
+                </div>
+                
+                {/* Mention d'arrivée en avance */}
+                <div className="flex items-start gap-2 p-2.5 rounded-lg border mt-2" style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.2)', color: '#ef4444' }}>
+                  <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="text-[11px] font-bold leading-snug">
+                    Important : Présentez-vous à l'accueil 15 minutes avant l'heure indiquée pour le briefing et l'équipement.
+                  </span>
+                </div>
+              </div>
+
+            </div>
+          </div>
+          
+          <div className="print-hide flex flex-wrap justify-center gap-3">
+            <button onClick={() => window.print()} className="flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl border cursor-pointer w-full sm:w-auto" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}><Printer className="w-4 h-4" />Imprimer le Pass</button>
+            <button onClick={() => alert('Technique : La génération de vrais pass Apple/Google Wallet (.pkpass) nécessite un serveur backend pour signer cryptographiquement le fichier. Le bouton est prêt pour la future connexion API.')} className="flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl border cursor-pointer w-full sm:w-auto bg-zinc-900 text-white border-zinc-700 hover:bg-black">Ajouter au Wallet</button>
+            <button onClick={handleReset} className="px-6 py-2.5 text-xs font-bold rounded-xl uppercase tracking-wider cursor-pointer w-full sm:w-auto" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)' }}>Nouvelle Réservation</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

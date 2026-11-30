@@ -4,7 +4,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
 <BaseLayout 
   title="Mentions Légales & Confidentialité" 
-  description="Mentions légales, conditions d'utilisation et politique de protection des données (RGPD) du centre Laser Quest Tarbes (65000)."
+  description="Mentions légales, conditions de réservation en ligne via Stripe et politique de protection des données (RGPD) du centre Laser Quest Tarbes (65000)."
 >
   <article class="py-12 px-4 max-w-4xl mx-auto">
     <div class="mb-8">
@@ -22,27 +22,46 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         <h2 class="text-lg font-bold text-white uppercase tracking-wider">1. Éditeur du site</h2>
         <p>
           <strong>Nom de l'établissement :</strong> Laser Quest Tarbes<br />
-          <strong>Adresse :</strong> 1 avenue des Tilleuls, 65000 Tarbes, France<br />
+          <strong>Adresse :</strong> Quartier de l'Arsenal, 1 avenue des Tilleuls, 65000 Tarbes, France<br />
           <strong>Téléphone :</strong> 05 62 96 02 17<br />
-          <strong>Activité :</strong> Centre de loisirs indoor, Laser Game et location d'équipements récréatifs.
+          <strong>Activité :</strong> Centre de loisirs indoor, Laser Game sur labyrinthe de 300 m² et prestations événementielles.
         </p>
       </section>
 
       <section class="space-y-2">
-        <h2 class="text-lg font-bold text-white uppercase tracking-wider">2. Protection des données personnelles (RGPD) & Cookies</h2>
+        <h2 class="text-lg font-bold text-white uppercase tracking-wider">2. Système de réservation interne & Paiement sécurisé par Stripe</h2>
         <p>
-          Ce site est conçu selon une architecture statique respectueuse de la vie privée (<em>Privacy-by-Design</em>). Aucun cookie publicitaire ou traceur tiers n'est déposé automatiquement lors de votre arrivée sur le site.
+          Le centre <strong>Laser Quest Tarbes</strong> dispose d'une architecture de réservation propriétaire développée et gérée directement en interne, garantissant la disponibilité en temps réel des créneaux de jeu, des gilets dans le labyrinthe et des tables d'anniversaire sans passer par un intermédiaire ou widget tiers de billetterie.
         </p>
-        <ul class="list-disc pl-5 space-y-1">
-          <li><strong>Module de réservation (Guidap) :</strong> Le script de réservation n'est chargé qu'après une action volontaire de votre part (clic sur une formule ou sur le bouton d'affichage des créneaux). Les données saisies lors de la réservation sont traitées uniquement pour la gestion de votre session et la facturation en caisse.</li>
-          <li><strong>Carte interactive (Google Maps) :</strong> La carte externe est isolée par défaut et ne s'active qu'après clic explicite sur « Afficher la carte ».</li>
+        <ul class="list-disc pl-5 space-y-2">
+          <li>
+            <strong>Gestion interne du planning :</strong> Les réservations (choix de la formule, créneau horaire, nombre de participants et émargement par QR Code à l'accueil) sont traitées directement par le moteur de réservation interne du Laser Quest Tarbes.
+          </li>
+          <li>
+            <strong>Catalogue et transactions opérés par Stripe :</strong> L'intégralité du catalogue tarifaire ainsi que le traitement des paiements en ligne (Carte Bancaire, Apple Pay, Google Pay) sont opérés de manière hautement sécurisée par <strong>Stripe</strong> (prestataire de services de paiement certifié <em>PCI-DSS Niveau 1</em>). Toutes les transactions sont protégées par un chiffrement SSL/TLS de bout en bout. Le centre Laser Quest Tarbes n'a jamais accès à vos coordonnées bancaires complètes et ne stocke aucune donnée de carte sur ses serveurs.
+          </li>
         </ul>
       </section>
 
       <section class="space-y-2">
-        <h2 class="text-lg font-bold text-white uppercase tracking-wider">3. Droits d'accès et de rectification</h2>
+        <h2 class="text-lg font-bold text-white uppercase tracking-wider">3. Protection des données personnelles (RGPD) & Cookies</h2>
         <p>
-          Conformément au Règlement Général sur la Protection des Données (RGPD), vous disposez d'un droit d'accès, de rectification et de suppression des données vous concernant. Vous pouvez exercer ce droit directement auprès de l'accueil du centre au 1 avenue des Tilleuls, 65000 Tarbes, ou par téléphone au 05 62 96 02 17.
+          Ce site est conçu selon une démarche respectueuse de la vie privée (<em>Privacy-by-Design</em>). Aucun cookie publicitaire ou traceur commercial tiers n'est déposé lors de votre navigation.
+        </p>
+        <ul class="list-disc pl-5 space-y-2">
+          <li>
+            <strong>Données de réservation :</strong> Les informations collectées lors de votre commande (nom, prénom, adresse e-mail, numéro de téléphone et informations relatives à l'option anniversaire) sont strictement limitées à l'organisation de votre session de jeu, à l'envoi de votre pass d'accès et à la facturation sécurisée via Stripe.
+          </li>
+          <li>
+            <strong>Carte interactive (Google Maps) :</strong> La carte de localisation est isolée par défaut et ne s'active qu'après une action volontaire de votre part (clic sur le bouton « Afficher la carte »).
+          </li>
+        </ul>
+      </section>
+
+      <section class="space-y-2">
+        <h2 class="text-lg font-bold text-white uppercase tracking-wider">4. Droits d'accès, de rectification et de suppression</h2>
+        <p>
+          Conformément au Règlement Général sur la Protection des Données (RGPD) et à la loi Informatique et Libertés, vous disposez d'un droit d'accès, de rectification, de portabilité et d'effacement des données personnelles vous concernant. Vous pouvez exercer ces droits à tout moment auprès de l'accueil du centre au 1 avenue des Tilleuls, 65000 Tarbes, ou par téléphone au 05 62 96 02 17.
         </p>
       </section>
     </div>

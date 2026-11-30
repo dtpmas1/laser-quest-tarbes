@@ -11,7 +11,6 @@ const offres = defineCollection({
     unit: z.string(),
     minPlayers: z.number(),
     duration: z.string(),
-    guidapActivityId: z.string(),
     badge: z.string(),
     order: z.number(),
   }),

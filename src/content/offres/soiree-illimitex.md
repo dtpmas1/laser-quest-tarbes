@@ -6,7 +6,6 @@ price: 22
 unit: "par joueur"
 minPlayers: 1
 duration: "Soirée complète"
-guidapActivityId: "illimitex"
 badge: "Mer / Jeu / Ven soir"
 order: 2
 ---

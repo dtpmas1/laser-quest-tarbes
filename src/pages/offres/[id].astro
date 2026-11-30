@@ -1,7 +1,6 @@
 ---
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import GuidapBooking from '../../components/GuidapBooking.astro';
 
 export async function getStaticPaths() {
   const offres = await getCollection('offres');
@@ -77,11 +76,18 @@ const offerSchema = {
       <div class="space-y-4 text-zinc-300 leading-relaxed [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-white [&_h2]:mt-6 [&_h3]:text-lg [&_h3]:font-bold [&_h3]:text-red-400 [&_h3]:mt-4 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:mb-1 [&_strong]:text-white">
         <Content />
       </div>
+
+      <div class="mt-10 pt-8 border-t border-red-900/40 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <p class="text-sm text-zinc-300">
+          Réservez votre créneau en temps réel et réglez en toute sécurité via notre billetterie officielle.
+        </p>
+        <a
+          href="/#booking-module"
+          class="rounded-xl neon-btn-red px-6 py-3.5 text-sm font-bold uppercase tracking-wider shrink-0"
+        >
+          Réserver cette formule
+        </a>
+      </div>
     </div>
   </article>
-
-  <GuidapBooking 
-    guidapToken="votre-token-guidap-par-defaut" 
-    defaultActivityId={offre.data.guidapActivityId} 
-  />
 </BaseLayout>

@@ -13,14 +13,20 @@
   },
   "dependencies": {
     "@astrojs/netlify": "^8.2.10",
-    "@astrojs/react": "^7.1.0",
+    "@astrojs/react": "^7.1.1",
     "@astrojs/sitemap": "^3.7.4",
     "@keystatic/astro": "^6.0.0",
     "@keystatic/core": "^0.6.9",
+    "@stripe/stripe-js": "^10.1.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "astro": "^7.4.0",
+    "lucide-react": "^1.61.0",
+    "motion": "^14.6.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "stripe": "^23.0.1",
     "tailwindcss": "^4.3.3"
   }
 }

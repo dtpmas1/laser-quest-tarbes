@@ -6,7 +6,6 @@ price: 25
 unit: "par personne"
 minPlayers: 10
 duration: "2h00 privatisées"
-guidapActivityId: "vip-quest"
 badge: "Mar-Ven 18h-20h • Privatisation"
 order: 3
 ---

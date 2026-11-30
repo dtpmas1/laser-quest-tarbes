@@ -6,7 +6,6 @@ price: 8
 unit: "par partie / étudiant"
 minPlayers: 4
 duration: "20 min / partie"
-guidapActivityId: "etudiante"
 badge: "Mer-Ven 17h-21h • Carte Étudiante"
 order: 4
 ---
