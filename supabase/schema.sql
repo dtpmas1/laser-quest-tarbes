@@ -148,3 +148,28 @@ CREATE INDEX IF NOT EXISTS idx_bookings_stripe_payment_intent_id
   WHERE stripe_payment_intent_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_bookings_hiboutik_sync_status
   ON public.bookings (hiboutik_sync_status);
+
+-- 7. Administrateurs autorisés (Supabase Auth + garde serveur)
+CREATE TABLE IF NOT EXISTS public.admin_users (
+  email TEXT PRIMARY KEY,
+  user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL,
+  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('admin', 'staff')),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_users_is_active
+  ON public.admin_users (is_active)
+  WHERE is_active = TRUE;
+
+ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "admin_users_select_own" ON public.admin_users;
+CREATE POLICY "admin_users_select_own"
+  ON public.admin_users
+  FOR SELECT
+  TO authenticated
+  USING (LOWER(email) = LOWER(auth.email()));
+
+-- Exemple d'initialisation manuelle d'un administrateur dans Supabase SQL Editor :
+-- INSERT INTO public.admin_users (email, role) VALUES ('votre-email@laserquest-tarbes.fr', 'admin') ON CONFLICT (email) DO NOTHING;

@@ -274,3 +274,18 @@ export interface ThemePreset {
   variables: ThemeVariables;
 }
 
+export type AdminRole = 'admin' | 'staff';
+
+export interface AdminUserProfile {
+  id: string;
+  email: string;
+  role: AdminRole;
+}
+
+export interface AdminAuthCheckResult {
+  authenticated: boolean;
+  isAdmin: boolean;
+  user?: AdminUserProfile;
+  error?: string;
+}
+
