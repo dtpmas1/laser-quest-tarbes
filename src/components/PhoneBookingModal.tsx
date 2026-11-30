@@ -533,7 +533,7 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>Demander un acompte en ligne</div>
-                        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Calcul auto 30% modifiable · Lien /payer/LQT-XXXX</div>
+                        <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Calcul auto 30% modifiable · Lien /reservation/LQT-XXXX</div>
                       </div>
                       <span className="text-xs font-mono font-bold text-sky-400 shrink-0">{formatEuro(parsedDeposit)}</span>
                     </div>
@@ -551,7 +551,7 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
                   <button type="button" onClick={() => setPaymentMode('full_link')} className="p-3 rounded-xl border text-left cursor-pointer flex items-center justify-between gap-2" style={{ backgroundColor: paymentMode === 'full_link' ? 'rgba(56,189,248,0.12)' : 'var(--bg-elevated)', borderColor: paymentMode === 'full_link' ? '#38bdf8' : 'var(--border-subtle)' }}>
                     <div>
                       <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>Demander le paiement total en ligne</div>
-                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>100% en ligne via le lien /payer/LQT-XXXX</div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>100% en ligne via le lien /reservation/LQT-XXXX</div>
                     </div>
                     <span className="text-xs font-mono font-bold text-sky-400 shrink-0">{formatEuro(totalAmount)}</span>
                   </button>

@@ -54,6 +54,33 @@ export interface BookingAddonSelection {
   unitPrice: number;
 }
 
+export type CustomerType = 'b2c' | 'b2b';
+export type AgeGroup = 'kids' | 'teens' | 'adults' | 'mixed';
+export type PaymentStatus =
+  | 'unpaid'
+  | 'pending_payment'
+  | 'pending_link'
+  | 'deposit_paid'
+  | 'paid'
+  | 'cancelled';
+export type BookingSource = 'online' | 'phone';
+export type VoucherType = 'gift_card' | 'credit_note' | 'promo_code';
+export type VoucherStatus = 'active' | 'used' | 'expired';
+
+export interface Customer {
+  id?: string;
+  customerType: CustomerType;
+  fullName: string;
+  phone: string;
+  email?: string;
+  companyName?: string | null;
+  siret?: string | null;
+  marketingOptIn: boolean;
+  marketingOptInAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface CustomerDetails {
   fullName: string;
   email: string;
@@ -61,10 +88,34 @@ export interface CustomerDetails {
   notes?: string;
   childName?: string;
   childAge?: number;
+  customerType?: CustomerType;
+  companyName?: string | null;
+  siret?: string | null;
+  marketingOptIn?: boolean;
+  marketingOptInAt?: string | null;
 }
 
-export type PaymentStatus = 'unpaid' | 'pending_link' | 'deposit_paid' | 'paid';
-export type BookingSource = 'online' | 'phone';
+export interface BookingItem {
+  id?: string;
+  bookingId?: string;
+  label: string;
+  quantity: number;
+  unitPriceTtc: number;
+  vatRate: number; // ex: 20.0, 10.0, 5.5
+  hiboutikProductId?: string | null;
+}
+
+export interface Voucher {
+  id: string;
+  code: string;
+  type: VoucherType;
+  customerId?: string | null;
+  initialAmountTtc: number;
+  remainingAmountTtc: number;
+  expiresAt?: string | null;
+  status: VoucherStatus;
+  createdAt: string;
+}
 
 export interface CreateBookingInput {
   formula: LaserFormula;
@@ -78,6 +129,12 @@ export interface CreateBookingInput {
   paidAmount?: number;
   paymentStatus?: PaymentStatus;
   source?: BookingSource;
+  isExclusive?: boolean;
+  ageGroup?: AgeGroup;
+  charterDiscountPercent?: number;
+  expiresAt?: string | null;
+  stripeSessionId?: string | null;
+  items?: BookingItem[];
   cardBrand: string;
   last4: string;
   stripePaymentId?: string;
@@ -86,28 +143,37 @@ export interface CreateBookingInput {
 export interface BookingRecord {
   id: string;
   bookingRef: string; // Format LQT-XXXX
+  customerId?: string;
   formulaId: string;
   formulaName: string;
   date: string;
   timeSlot: string;
   durationTotalMinutes: number;
   playersCount: number;
+  isExclusive?: boolean;
+  ageGroup?: AgeGroup;
+  charterDiscountPercent?: number;
   customer: CustomerDetails;
   customerName: string;
   customerPhone: string;
   customerEmail: string;
   addons: BookingAddonSelection[];
+  items?: BookingItem[];
   totalAmount: number;
   depositAmount: number;
   paidAmount: number;
   paymentStatus: PaymentStatus;
   source: BookingSource;
+  expiresAt?: string | null;
+  stripeSessionId?: string | null;
   stripePaymentId: string;
   stripeCardBrand: string;
   stripeLast4: string;
   checkInStatus: 'pending' | 'checked_in';
   checkInTime?: string;
+  notes?: string;
   createdAt: string;
+  updatedAt?: string;
   assignedTable?: string;
 }
 

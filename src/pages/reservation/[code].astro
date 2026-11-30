@@ -1,0 +1,18 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { ReservationPortal } from '../../components/ReservationPortal';
+
+export const prerender = false;
+
+const rawCode = Astro.params.code || '';
+const bookingCode = decodeURIComponent(rawCode).trim().toUpperCase();
+---
+
+<BaseLayout
+  title={`Réservation ${bookingCode || 'Portail Client'}`}
+  description="Consultez votre réservation Laser Quest Tarbes, réglez votre acompte ou solde en ligne et gérez votre créneau."
+>
+  <section class="mx-auto max-w-3xl px-4 py-10 sm:py-14">
+    <ReservationPortal client:only="react" bookingCode={bookingCode} />
+  </section>
+</BaseLayout>

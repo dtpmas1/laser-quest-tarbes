@@ -23,6 +23,13 @@ const PAYMENT_STATUS_META: Record<
     color: '#fbbf24',
     border: 'rgba(245, 158, 11, 0.35)',
   },
+  pending_payment: {
+    label: 'Paiement en cours',
+    shortLabel: 'En cours',
+    bg: 'rgba(56, 189, 248, 0.16)',
+    color: '#38bdf8',
+    border: 'rgba(56, 189, 248, 0.35)',
+  },
   pending_link: {
     label: 'Lien envoyé',
     shortLabel: 'Lien envoyé',
@@ -44,9 +51,16 @@ const PAYMENT_STATUS_META: Record<
     color: '#4ade80',
     border: 'rgba(34, 197, 94, 0.35)',
   },
+  cancelled: {
+    label: 'Annulée',
+    shortLabel: 'Annulée',
+    bg: 'rgba(239, 68, 68, 0.16)',
+    color: '#f87171',
+    border: 'rgba(239, 68, 68, 0.35)',
+  },
 };
 
-const PAYMENT_STATUS_ORDER: PaymentStatus[] = ['unpaid', 'pending_link', 'deposit_paid', 'paid'];
+const PAYMENT_STATUS_ORDER: PaymentStatus[] = ['unpaid', 'pending_link', 'deposit_paid', 'paid', 'cancelled'];
 
 const parseLocalDate = (dateStr: string): Date => {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -210,6 +224,7 @@ export const PlanningManager: React.FC = () => {
       setBlockedSlotsForDate(laserStore.getBlockedSlotsForDate(selectedDate));
       setScheduleOverrides(laserStore.getScheduleOverrides());
     });
+    laserStore.refreshBookingsFromSupabase();
     return unsub;
   }, [selectedDate]);
 

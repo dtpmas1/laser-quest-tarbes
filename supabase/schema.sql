@@ -1,0 +1,111 @@
+-- Laser Quest Tarbes — Schéma SQL définitif (Supabase / PostgreSQL)
+-- Idempotent : tables customers, bookings, booking_items (multi-TVA Hiboutik NF525), vouchers
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$;
+
+-- 1. Clients (B2C / B2B + consentement RGPD Mode Charter)
+CREATE TABLE IF NOT EXISTS public.customers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_type TEXT NOT NULL DEFAULT 'b2c' CHECK (customer_type IN ('b2c', 'b2b')),
+  full_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT,
+  company_name TEXT,
+  siret TEXT,
+  marketing_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
+  marketing_opt_in_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON public.customers (phone);
+CREATE INDEX IF NOT EXISTS idx_customers_email ON public.customers (email);
+CREATE INDEX IF NOT EXISTS idx_customers_marketing_opt_in
+  ON public.customers (marketing_opt_in) WHERE marketing_opt_in = TRUE;
+
+DROP TRIGGER IF EXISTS trg_customers_updated_at ON public.customers;
+CREATE TRIGGER trg_customers_updated_at
+  BEFORE UPDATE ON public.customers
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+-- 2. Réservations (anti-surbooking 10 min via expires_at)
+CREATE TABLE IF NOT EXISTS public.bookings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT NOT NULL UNIQUE,
+  customer_id UUID NOT NULL REFERENCES public.customers(id) ON DELETE RESTRICT,
+  date DATE NOT NULL,
+  start_time TIME NOT NULL,
+  duration_minutes INT NOT NULL DEFAULT 20 CHECK (duration_minutes > 0),
+  formula_id TEXT NOT NULL,
+  players_count INT NOT NULL CHECK (players_count > 0),
+  is_exclusive BOOLEAN NOT NULL DEFAULT FALSE,
+  age_group TEXT NOT NULL DEFAULT 'mixed' CHECK (age_group IN ('kids', 'teens', 'adults', 'mixed')),
+  source TEXT NOT NULL DEFAULT 'online' CHECK (source IN ('online', 'phone')),
+  charter_discount_percent NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (charter_discount_percent >= 0 AND charter_discount_percent <= 100),
+  total_amount_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (total_amount_ttc >= 0),
+  deposit_amount_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (deposit_amount_ttc >= 0),
+  paid_amount_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (paid_amount_ttc >= 0),
+  payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (
+    payment_status IN ('unpaid', 'pending_payment', 'pending_link', 'deposit_paid', 'paid', 'cancelled')
+  ),
+  checked_in BOOLEAN NOT NULL DEFAULT FALSE,
+  expires_at TIMESTAMPTZ,
+  stripe_session_id TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_bookings_code ON public.bookings (code);
+CREATE INDEX IF NOT EXISTS idx_bookings_date_start_time ON public.bookings (date, start_time);
+CREATE INDEX IF NOT EXISTS idx_bookings_customer_id ON public.bookings (customer_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_payment_status ON public.bookings (payment_status);
+CREATE INDEX IF NOT EXISTS idx_bookings_expires_at ON public.bookings (expires_at) WHERE expires_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_bookings_stripe_session_id ON public.bookings (stripe_session_id) WHERE stripe_session_id IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trg_bookings_updated_at ON public.bookings;
+CREATE TRIGGER trg_bookings_updated_at
+  BEFORE UPDATE ON public.bookings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+-- 3. Lignes de réservation multi-TVA (synchro Hiboutik NF525)
+CREATE TABLE IF NOT EXISTS public.booking_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_id UUID NOT NULL REFERENCES public.bookings(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  quantity INT NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  unit_price_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (unit_price_ttc >= 0),
+  vat_rate NUMERIC(5, 2) NOT NULL DEFAULT 20.0 CHECK (vat_rate >= 0 AND vat_rate <= 100),
+  hiboutik_product_id TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_booking_items_booking_id ON public.booking_items (booking_id);
+
+-- 4. Avoirs, cartes cadeaux et codes promo
+CREATE TABLE IF NOT EXISTS public.vouchers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL CHECK (type IN ('gift_card', 'credit_note', 'promo_code')),
+  customer_id UUID REFERENCES public.customers(id) ON DELETE SET NULL,
+  initial_amount_ttc NUMERIC(10, 2) NOT NULL CHECK (initial_amount_ttc >= 0),
+  remaining_amount_ttc NUMERIC(10, 2) NOT NULL CHECK (remaining_amount_ttc >= 0),
+  expires_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'used', 'expired')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vouchers_code ON public.vouchers (code);
+CREATE INDEX IF NOT EXISTS idx_vouchers_customer_id ON public.vouchers (customer_id);
+CREATE INDEX IF NOT EXISTS idx_vouchers_status ON public.vouchers (status);

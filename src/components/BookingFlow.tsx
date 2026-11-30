@@ -25,7 +25,10 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
   const [childName, setChildName] = useState<string>('');
   const [childAge, setChildAge] = useState<number>(11);
   const [selectedAddons, setSelectedAddons] = useState<{ [id: string]: number }>({});
-  const [customer, setCustomer] = useState<CustomerDetails>({ fullName: '', email: '', phone: '', notes: '' });
+  const [customer, setCustomer] = useState<CustomerDetails>({ fullName: '', email: '', phone: '', notes: '', marketingOptIn: false, marketingOptInAt: null });
+  const [marketingOptIn, setMarketingOptIn] = useState<boolean>(false);
+  const [lookupCode, setLookupCode] = useState<string>('');
+  const [lookupError, setLookupError] = useState<string | null>(null);
 
   // Mode Administrateur : Paiement sur place
   const [isPayOnSite, setIsPayOnSite] = useState<boolean>(false);
@@ -51,8 +54,9 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
       setFormulas(laserStore.getFormulas());
     });
 
-    // Charge le catalogue Stripe au montage du tunnel
+    // Charge le catalogue Stripe et les réservations Supabase au montage du tunnel
     laserStore.refreshFormulasFromStripe();
+    laserStore.refreshBookingsFromSupabase();
 
     // Vérifie le retour depuis Stripe Checkout
     if (typeof window !== 'undefined') {
@@ -182,6 +186,8 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
       ...customer,
       childName: selectedFormula.includesTable ? childName : undefined,
       childAge: selectedFormula.includesTable ? childAge : undefined,
+      marketingOptIn,
+      marketingOptInAt: marketingOptIn ? new Date().toISOString() : null,
     };
 
     // Mode Admin : réservation téléphonique avec paiement sur place
@@ -241,9 +247,21 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
     setStep(1);
     setSelectedSlot(null);
     setCompletedBooking(null);
-    setCustomer({ fullName: '', email: '', phone: '', notes: '' });
+    setCustomer({ fullName: '', email: '', phone: '', notes: '', marketingOptIn: false, marketingOptInAt: null });
+    setMarketingOptIn(false);
     setPaymentError(null);
     setIsPayOnSite(false);
+  };
+
+  const handleQuickLookup = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = lookupCode.trim().toUpperCase();
+    if (!cleaned) {
+      setLookupError('Veuillez saisir votre code (ex: LQT-4829).');
+      return;
+    }
+    setLookupError(null);
+    window.location.href = `/reservation/${encodeURIComponent(cleaned)}`;
   };
 
   return (
@@ -272,6 +290,51 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
             <span style={{ color: step >= 4 ? 'var(--accent-primary)' : 'var(--text-muted)' }}>4. Validation</span>
           </div>
         </div>
+      )}
+
+      {/* Encart discret : Déjà réservé par téléphone ? */}
+      {step === 1 && !isAdmin && (
+        <form
+          onSubmit={handleQuickLookup}
+          className="p-3.5 sm:p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <PhoneCall className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+            <div className="min-w-0">
+              <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                Déjà réservé par téléphone ?
+              </div>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Accédez à votre portail client pour régler votre acompte ou déplacer votre créneau.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              type="text"
+              placeholder="Code LQT-XXXX"
+              value={lookupCode}
+              onChange={(e) => {
+                setLookupCode(e.target.value);
+                if (lookupError) setLookupError(null);
+              }}
+              className="w-36 sm:w-40 px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-lg border"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              aria-label="Code de réservation"
+            />
+            <button
+              type="submit"
+              className="px-3.5 py-1.5 text-xs font-bold rounded-lg border cursor-pointer transition-colors whitespace-nowrap"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-focus)', color: 'var(--text-primary)' }}
+            >
+              Ouvrir
+            </button>
+          </div>
+          {lookupError && (
+            <div className="text-[11px] text-red-400 sm:hidden">{lookupError}</div>
+          )}
+        </form>
       )}
 
       {/* ÉTAPE 1 : Formule */}
@@ -561,6 +624,17 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
                 <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Téléphone *</label><input type="tel" required value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} className="w-full px-3 py-2 text-xs rounded-lg border font-mono" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
                 <div><label className="block text-xs font-semibold mb-1" style={{ color: 'var(--text-muted)' }}>Remarques</label><input type="text" value={customer.notes} onChange={(e) => setCustomer({ ...customer, notes: e.target.value })} className="w-full px-3 py-2 text-xs rounded-lg border" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }} /></div>
               </div>
+              <label className="flex items-start gap-2.5 pt-3 border-t cursor-pointer select-none" style={{ borderColor: 'var(--border-subtle)' }}>
+                <input
+                  type="checkbox"
+                  checked={marketingOptIn}
+                  onChange={(e) => setMarketingOptIn(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded accent-red-500 cursor-pointer shrink-0"
+                />
+                <span className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  Recevoir les alertes créneaux à tarif réduit (<strong style={{ color: 'var(--text-primary)' }}>Mode Charter</strong>) par SMS/Email
+                </span>
+              </label>
             </div>
 
             {isAdmin && (
