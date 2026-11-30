@@ -109,3 +109,42 @@ CREATE TABLE IF NOT EXISTS public.vouchers (
 CREATE INDEX IF NOT EXISTS idx_vouchers_code ON public.vouchers (code);
 CREATE INDEX IF NOT EXISTS idx_vouchers_customer_id ON public.vouchers (customer_id);
 CREATE INDEX IF NOT EXISTS idx_vouchers_status ON public.vouchers (status);
+
+-- 5. Idempotence webhooks Stripe -> Supabase -> Hiboutik NF525 (Lot 1/2)
+CREATE TABLE IF NOT EXISTS public.stripe_webhook_events (
+  event_id TEXT PRIMARY KEY,
+  event_type TEXT NOT NULL,
+  booking_code TEXT,
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'processed', 'failed')),
+  hiboutik_sale_id TEXT,
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  processed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_stripe_webhook_events_booking_code
+  ON public.stripe_webhook_events (booking_code)
+  WHERE booking_code IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_stripe_webhook_events_status
+  ON public.stripe_webhook_events (status);
+
+-- 6. Colonnes de suivi Stripe & synchronisation Hiboutik NF525 sur bookings (idempotent)
+-- paid_amount_ttc correspond à l'acompte encaissé ou au paiement intégral.
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS stripe_session_id TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS paid_amount_ttc NUMERIC(10, 2) DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS hiboutik_sale_id TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS hiboutik_sync_status TEXT DEFAULT 'pending'
+  CHECK (hiboutik_sync_status IN ('pending', 'synced', 'skipped', 'failed'));
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS hiboutik_synced_at TIMESTAMPTZ;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS hiboutik_last_error TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS items JSONB DEFAULT '[]'::jsonb;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_hiboutik_sale_id_unique
+  ON public.bookings (hiboutik_sale_id)
+  WHERE hiboutik_sale_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_bookings_stripe_payment_intent_id
+  ON public.bookings (stripe_payment_intent_id)
+  WHERE stripe_payment_intent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_bookings_hiboutik_sync_status
+  ON public.bookings (hiboutik_sync_status);

@@ -88,6 +88,30 @@ export type BookingSource = 'online' | 'phone';
 export type VoucherType = 'gift_card' | 'credit_note' | 'promo_code';
 export type VoucherStatus = 'active' | 'used' | 'expired';
 
+export type HiboutikSyncStatus = 'pending' | 'synced' | 'skipped' | 'failed';
+
+export interface VatBreakdownLine {
+  vatRate: OptionVatRate;
+  totalTtc: number;
+  totalHt: number;
+  totalVat: number;
+  itemCount: number;
+}
+
+export interface VatBreakdownSummary {
+  lines: VatBreakdownLine[];
+  totalTtc: number;
+  totalHt: number;
+  totalVat: number;
+}
+
+export interface HiboutikSyncResult {
+  status: 'synced' | 'skipped' | 'failed';
+  hiboutikSaleId?: string;
+  reason?: string;
+  error?: string;
+}
+
 export interface Customer {
   id?: string;
   customerType: CustomerType;
@@ -183,13 +207,19 @@ export interface BookingRecord {
   totalAmount: number;
   depositAmount: number;
   paidAmount: number;
+  paidAmountTtc?: number;
   paymentStatus: PaymentStatus;
   source: BookingSource;
   expiresAt?: string | null;
   stripeSessionId?: string | null;
+  stripePaymentIntentId?: string | null;
   stripePaymentId: string;
   stripeCardBrand: string;
   stripeLast4: string;
+  hiboutikSaleId?: string | null;
+  hiboutikSyncStatus?: HiboutikSyncStatus;
+  hiboutikSyncedAt?: string | null;
+  hiboutikLastError?: string | null;
   checkInStatus: 'pending' | 'checked_in';
   checkInTime?: string;
   notes?: string;
