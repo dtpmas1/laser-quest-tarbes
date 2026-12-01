@@ -220,6 +220,10 @@ export interface BookingRecord {
   hiboutikSyncStatus?: HiboutikSyncStatus;
   hiboutikSyncedAt?: string | null;
   hiboutikLastError?: string | null;
+  rescheduleCount?: number;
+  originalStartTime?: string | null;
+  rescheduledAt?: string | null;
+  rescheduleReason?: string | null;
   checkInStatus: 'pending' | 'checked_in';
   checkInTime?: string;
   notes?: string;
@@ -287,5 +291,25 @@ export interface AdminAuthCheckResult {
   isAdmin: boolean;
   user?: AdminUserProfile;
   error?: string;
+}
+
+export interface ReschedulePolicyConfig {
+  minHoursBefore: number;
+  maxReschedules: number;
+}
+
+export interface RescheduleEligibilityResult {
+  eligible: boolean;
+  reason?: string;
+  deadlineIso?: string;
+  remainingReschedules: number;
+}
+
+export interface RescheduleBookingPayload {
+  bookingCode: string;
+  customerEmail: string;
+  newDate: string; // YYYY-MM-DD
+  newStartTime: string; // HH:mm
+  reason?: string;
 }
 

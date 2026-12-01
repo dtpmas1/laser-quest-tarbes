@@ -173,3 +173,13 @@ CREATE POLICY "admin_users_select_own"
 
 -- Exemple d'initialisation manuelle d'un administrateur dans Supabase SQL Editor :
 -- INSERT INTO public.admin_users (email, role) VALUES ('votre-email@laserquest-tarbes.fr', 'admin') ON CONFLICT (email) DO NOTHING;
+
+-- 8. Traçabilité des replanifications client à iso-tarif (Chantier C — Lot 1/2)
+-- Conformément à l'art. L221-28 (12°) du Code de la consommation, les activités de loisirs
+-- à date déterminée ne bénéficient pas du droit de rétractation de 14 jours ;
+-- la replanification autonome est une souplesse commerciale encadrée par les CGV,
+-- strictement à iso-tarif (zéro impact TVA / Hiboutik NF525).
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reschedule_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS original_start_time TIME;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS rescheduled_at TIMESTAMPTZ;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
