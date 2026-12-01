@@ -1,6 +1,9 @@
 import Stripe from 'stripe';
 import type { APIRoute } from 'astro';
 import type { FormulaType, LaserFormula, PricingType } from '../../types';
+import { unauthorizedAdminResponse, verifyAdminRequest } from '../../services/adminAuth';
+
+export const prerender = false;
 
 const stripe = new Stripe(import.meta.env.STRIPE_SECRET_KEY);
 
@@ -75,6 +78,9 @@ export const GET: APIRoute = async () => {
 
 // CRÉATION : Ajouter une nouvelle formule
 export const POST: APIRoute = async ({ request }) => {
+  const auth = await verifyAdminRequest(request);
+  if (!auth.isAdmin) return unauthorizedAdminResponse(auth);
+
   try {
     const body = (await request.json()) as LaserFormula;
     const pricingType: PricingType = body.pricingType === 'flat_pack' ? 'flat_pack' : 'per_player';
@@ -121,6 +127,9 @@ export const POST: APIRoute = async ({ request }) => {
 
 // MODIFICATION : Mettre à jour une formule existante (y compris le prix s'il a changé)
 export const PUT: APIRoute = async ({ request }) => {
+  const auth = await verifyAdminRequest(request);
+  if (!auth.isAdmin) return unauthorizedAdminResponse(auth);
+
   try {
     const body = (await request.json()) as LaserFormula;
     const existing = await stripe.products.retrieve(body.id, {

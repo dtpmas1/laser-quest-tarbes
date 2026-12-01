@@ -1,0 +1,19 @@
+---
+import '../styles/global.css';
+import { AdminPortal } from '../components/AdminPortal';
+
+export const prerender = false;
+---
+
+<!doctype html>
+<html lang="fr" class="dark scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Administration — Laser Quest Tarbes</title>
+    <meta name="robots" content="noindex, nofollow" />
+  </head>
+  <body class="min-h-screen bg-zinc-950 text-zinc-100">
+    <AdminPortal client:only="react" />
+  </body>
+</html>

@@ -5,6 +5,7 @@ import type {
 } from '../types';
 import { applyThemeVariables, THEME_PRESETS } from './themePresets';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '../lib/supabase';
+import { getCurrentAccessToken } from './auth';
 
 export const DEFAULT_OPTIONS: BookingOption[] = [
   {
@@ -831,7 +832,7 @@ class LaserQuestStore {
     }
   }
 
-  public async addFormula(formula: LaserFormula) {
+  public async addFormula(formula: LaserFormula): Promise<{ ok: boolean; error?: string }> {
     if (formula.availableOptionIds !== undefined) {
       this.formulaOptionsMap = {
         ...this.formulaOptionsMap,
@@ -840,11 +841,24 @@ class LaserQuestStore {
     }
 
     try {
+      const token = await getCurrentAccessToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       const response = await fetch('/api/formulas', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formula)
+        headers,
+        body: JSON.stringify(formula),
       });
+
+      if (response.status === 401 || response.status === 403) {
+        const message =
+          'Une session administrateur valide est requise pour créer une formule. Veuillez vous connecter sur /admin.';
+        console.error(`[store.addFormula] HTTP ${response.status} — ${message}`);
+        return { ok: false, error: message };
+      }
 
       if (response.ok) {
         const created = await response.json().catch(() => null);
@@ -856,6 +870,7 @@ class LaserQuestStore {
           this.saveToStorage();
         }
         await this.refreshFormulasFromStripe();
+        return { ok: true };
       } else {
         console.error("Erreur serveur lors de la création sur Stripe");
         const exists = this.formulas.some((f) => f.id === formula.id);
@@ -863,6 +878,7 @@ class LaserQuestStore {
           ? this.formulas.map((f) => (f.id === formula.id ? formula : f))
           : [...this.formulas, formula];
         this.saveToStorage();
+        return { ok: false, error: `Erreur serveur Stripe (HTTP ${response.status}).` };
       }
     } catch (error) {
       console.error("Impossible de joindre l'API pour créer la formule :", error);
@@ -871,10 +887,14 @@ class LaserQuestStore {
         ? this.formulas.map((f) => (f.id === formula.id ? formula : f))
         : [...this.formulas, formula];
       this.saveToStorage();
+      return { ok: false, error: "Impossible de joindre l'API pour créer la formule." };
     }
   }
 
-  public async updateFormula(id: string, updates: Partial<LaserFormula>) {
+  public async updateFormula(
+    id: string,
+    updates: Partial<LaserFormula>
+  ): Promise<{ ok: boolean; error?: string }> {
     if (updates.availableOptionIds !== undefined) {
       this.formulaOptionsMap = {
         ...this.formulaOptionsMap,
@@ -890,25 +910,42 @@ class LaserQuestStore {
     if (!id.startsWith('prod_')) {
       const fullFormula = this.formulas.find(f => f.id === id);
       if (fullFormula) {
-        await this.addFormula({ ...fullFormula, ...updates });
+        return this.addFormula({ ...fullFormula, ...updates });
       }
-      return;
+      return { ok: false, error: 'Formule introuvable.' };
     }
 
     try {
+      const token = await getCurrentAccessToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       const response = await fetch('/api/formulas', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, ...updates })
+        headers,
+        body: JSON.stringify({ id, ...updates }),
       });
+
+      if (response.status === 401 || response.status === 403) {
+        const message =
+          'Une session administrateur valide est requise pour modifier une formule. Veuillez vous connecter sur /admin.';
+        console.error(`[store.updateFormula] HTTP ${response.status} — ${message}`);
+        await this.refreshFormulasFromStripe();
+        return { ok: false, error: message };
+      }
 
       if (response.ok) {
         await this.refreshFormulasFromStripe();
+        return { ok: true };
       } else {
         console.error("Erreur serveur lors de la modification sur Stripe");
+        return { ok: false, error: `Erreur serveur Stripe (HTTP ${response.status}).` };
       }
     } catch (error) {
       console.error("Impossible de joindre l'API pour modifier la formule :", error);
+      return { ok: false, error: "Impossible de joindre l'API pour modifier la formule." };
     }
   }
 

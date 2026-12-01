@@ -10,18 +10,87 @@ import { ArenaConfigPanel } from './ArenaConfigPanel';
 import { ThemeStudio } from './ThemeStudio';
 import { AstroIntegrationGuide } from './AstroIntegrationGuide';
 import { FormulasManager } from './FormulasManager';
+import {
+  onAdminAuthStateChange,
+  signOutAdmin,
+  verifyCurrentAdminSession,
+} from '../services/auth';
+import type { AdminUserProfile } from '../types';
 
-type ActiveTab = 'booking' | 'planning' | 'arena' | 'theme' | 'astro' | 'formulas';
+export type ActiveTab = 'booking' | 'planning' | 'arena' | 'theme' | 'astro' | 'formulas';
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('booking');
-  const [isAdmin, setIsAdmin] = useState(false);
+export interface ReservationAppProps {
+  initialAdminTab?: ActiveTab;
+  initialAdminUser?: AdminUserProfile | null;
+}
+
+export default function App({
+  initialAdminTab,
+  initialAdminUser = null,
+}: ReservationAppProps = {}) {
+  const [adminUser, setAdminUser] = useState<AdminUserProfile | null>(initialAdminUser);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(
+    initialAdminUser && initialAdminTab ? initialAdminTab : 'booking'
+  );
+  const [signingOut, setSigningOut] = useState(false);
+
+  const isAdmin = Boolean(adminUser);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setIsAdmin(window.location.search.includes('admin=1'));
+    let active = true;
+
+    const syncAdminSession = async (applyInitialTab: boolean) => {
+      const result = await verifyCurrentAdminSession();
+      if (!active) return;
+
+      if (result.authenticated && result.isAdmin && result.user) {
+        setAdminUser(result.user);
+        if (applyInitialTab && initialAdminTab && initialAdminTab !== 'booking') {
+          setActiveTab(initialAdminTab);
+        }
+      } else {
+        setAdminUser(null);
+        setActiveTab('booking');
+      }
+    };
+
+    void syncAdminSession(true);
+
+    const unsubscribe = onAdminAuthStateChange((event, session) => {
+      if (!active) return;
+      if (!session || event === 'SIGNED_OUT') {
+        setAdminUser(null);
+        setActiveTab('booking');
+        return;
+      }
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        void syncAdminSession(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [initialAdminTab]);
+
+  useEffect(() => {
+    if (!isAdmin && activeTab !== 'booking') {
+      setActiveTab('booking');
     }
-  }, []);
+  }, [isAdmin, activeTab]);
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOutAdmin();
+    } finally {
+      setAdminUser(null);
+      setActiveTab('booking');
+      setSigningOut(false);
+    }
+  };
 
   return (
     <div
@@ -63,8 +132,33 @@ export default function App() {
           )}
         </nav>
 
-        {/* Zone 3 : Bouton d'action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3 : Bouton d'action & session admin */}
+        <div className="flex items-center gap-3 shrink-0 ml-auto">
+          {isAdmin && adminUser && (
+            <div className="flex items-center gap-2.5 pl-2 border-l" style={{ borderColor: 'var(--border-subtle)' }}>
+              <span
+                className="hidden sm:inline text-xs font-medium truncate max-w-[200px]"
+                style={{ color: 'var(--text-muted)' }}
+                title={adminUser.email}
+              >
+                {adminUser.email}
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer hover:text-white disabled:opacity-50"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-muted)',
+                  backgroundColor: 'var(--bg-surface)',
+                }}
+              >
+                {signingOut ? 'Déconnexion...' : 'Déconnexion'}
+              </button>
+            </div>
+          )}
+
           <button
             onClick={() => setActiveTab('booking')}
             className="px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap uppercase tracking-wider"
@@ -102,11 +196,11 @@ export default function App() {
       {/* Contenu Principal */}
       <main className="flex-1 py-5 sm:py-8 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
         {activeTab === 'booking' && <BookingFlow isAdmin={isAdmin} />}
-        {activeTab === 'planning' && <PlanningManager />}
-        {activeTab === 'arena' && <ArenaConfigPanel />}
-        {activeTab === 'theme' && <ThemeStudio />}
-        {activeTab === 'astro' && <AstroIntegrationGuide />}
-        {activeTab === 'formulas' && <FormulasManager/>}
+        {isAdmin && activeTab === 'planning' && <PlanningManager />}
+        {isAdmin && activeTab === 'arena' && <ArenaConfigPanel />}
+        {isAdmin && activeTab === 'theme' && <ThemeStudio />}
+        {isAdmin && activeTab === 'astro' && <AstroIntegrationGuide />}
+        {isAdmin && activeTab === 'formulas' && <FormulasManager />}
       </main>
 
       {/* Footer */}
