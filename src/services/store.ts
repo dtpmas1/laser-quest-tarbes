@@ -1,10 +1,10 @@
 import type {
   AgeGroup, ArenaConfig, BlockedSlotsMap, BookingAddon, BookingAddonSelection, BookingItem,
-  BookingOption, BookingRecord, BookingSource, CreateBookingInput, CustomerType, LaserFormula,
-  PaymentStatus, ScheduleOverride, ScheduleSettings, ThemeVariables, TimeSlot,
+  BookingOption, BookingRecord, BookingSource, CreateBookingInput, CustomerType,
+  HiboutikSyncStatus, LaserFormula, PaymentStatus, ScheduleOverride, ScheduleSettings,
+  ThemeVariables, TimeSlot,
 } from '../types';
 import { applyThemeVariables, THEME_PRESETS } from './themePresets';
-import { getSupabaseBrowserClient, isSupabaseConfigured } from '../lib/supabase';
 import { getCurrentAccessToken } from './auth';
 
 export const DEFAULT_OPTIONS: BookingOption[] = [
@@ -254,7 +254,9 @@ export function generateDailySlots(
       }
       return true;
     });
-    const bookedVests = matchingBookings.reduce((sum, b) => sum + b.playersCount, 0);
+    const bookedVests = matchingBookings.some((b) => b.isExclusive)
+      ? effectiveConfig.maxVests
+      : matchingBookings.reduce((sum, b) => sum + b.playersCount, 0);
     const bookedTables = matchingBookings.filter((b) => b.assignedTable !== undefined).length;
 
     let status: TimeSlot['status'] = 'available';
@@ -516,6 +518,61 @@ interface SupabaseBookingItemRow {
   hiboutik_product_id: string | null;
 }
 
+interface PublicAvailabilitySlot {
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  playersCount: number;
+  isExclusive: boolean;
+}
+
+const ANONYMIZED_BOOKING_ID_PREFIX = 'avail-';
+
+function isAnonymizedAvailabilityBooking(record: BookingRecord): boolean {
+  return record.id.startsWith(ANONYMIZED_BOOKING_ID_PREFIX);
+}
+
+function mapAvailabilitySlotToBooking(slot: PublicAvailabilitySlot, index: number): BookingRecord {
+  const safeTime = typeof slot.startTime === 'string' ? slot.startTime.slice(0, 5) : '14:00';
+  return normalizeBookingRecord({
+    id: `${ANONYMIZED_BOOKING_ID_PREFIX}${slot.date}-${safeTime}-${index}`,
+    bookingRef: `AVAIL-${slot.date.replace(/-/g, '')}-${safeTime.replace(':', '')}-${index}`,
+    formulaId: 'public-availability',
+    formulaName: 'Créneau occupé',
+    date: slot.date,
+    timeSlot: safeTime,
+    durationTotalMinutes: Math.max(1, Number(slot.durationMinutes) || 20),
+    playersCount: Math.max(1, Number(slot.playersCount) || 1),
+    isExclusive: Boolean(slot.isExclusive),
+    ageGroup: 'mixed',
+    charterDiscountPercent: 0,
+    customer: {
+      fullName: 'Créneau occupé',
+      phone: '',
+      email: '',
+      customerType: 'b2c',
+    },
+    customerName: 'Créneau occupé',
+    customerPhone: '',
+    customerEmail: '',
+    addons: [],
+    items: [],
+    totalAmount: 0,
+    depositAmount: 0,
+    paidAmount: 0,
+    paymentStatus: 'paid',
+    source: 'online',
+    expiresAt: null,
+    stripeSessionId: null,
+    stripePaymentId: '',
+    stripeCardBrand: 'Carte',
+    stripeLast4: '---',
+    checkInStatus: 'pending',
+    createdAt: '',
+  });
+}
+
 interface SupabaseBookingRow {
   id: string;
   code: string;
@@ -536,6 +593,11 @@ interface SupabaseBookingRow {
   checked_in: boolean;
   expires_at: string | null;
   stripe_session_id: string | null;
+  stripe_payment_intent_id?: string | null;
+  hiboutik_sale_id?: string | null;
+  hiboutik_sync_status?: HiboutikSyncStatus | null;
+  hiboutik_synced_at?: string | null;
+  hiboutik_last_error?: string | null;
   notes: string | null;
   reschedule_count?: number | null;
   original_start_time?: string | null;
@@ -599,13 +661,19 @@ function mapSupabaseRowToBooking(row: SupabaseBookingRow, formulas: LaserFormula
     totalAmount: Number(row.total_amount_ttc) || 0,
     depositAmount: Number(row.deposit_amount_ttc) || 0,
     paidAmount: Number(row.paid_amount_ttc) || 0,
+    paidAmountTtc: Number(row.paid_amount_ttc) || 0,
     paymentStatus: row.payment_status,
     source: row.source || 'online',
     expiresAt: row.expires_at,
     stripeSessionId: row.stripe_session_id,
+    stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
     stripePaymentId: row.stripe_session_id || '',
     stripeCardBrand: row.source === 'phone' ? 'Sur place' : 'Carte',
     stripeLast4: '---',
+    hiboutikSaleId: row.hiboutik_sale_id ?? null,
+    hiboutikSyncStatus: row.hiboutik_sync_status ?? undefined,
+    hiboutikSyncedAt: row.hiboutik_synced_at ?? null,
+    hiboutikLastError: row.hiboutik_last_error ?? null,
     rescheduleCount: Math.max(0, Number(row.reschedule_count ?? 0) || 0),
     originalStartTime:
       typeof row.original_start_time === 'string' && row.original_start_time.length >= 5
@@ -738,7 +806,8 @@ class LaserQuestStore {
     try {
       localStorage.setItem('lq_theme_vars', JSON.stringify(this.themeVars));
       localStorage.setItem('lq_arena_config', JSON.stringify(this.arenaConfig));
-      localStorage.setItem('lq_bookings', JSON.stringify(this.bookings));
+      const persistableBookings = this.bookings.filter((b) => !isAnonymizedAvailabilityBooking(b));
+      localStorage.setItem('lq_bookings', JSON.stringify(persistableBookings));
       localStorage.setItem('lq_blocked_dates', JSON.stringify(this.blockedDates));
       localStorage.setItem('lq_blocked_slots', JSON.stringify(this.blockedSlots));
       localStorage.setItem('lq_schedule_overrides', JSON.stringify(this.scheduleOverrides));
@@ -1145,29 +1214,79 @@ class LaserQuestStore {
     return this.bookings.find((b) => b.bookingRef.trim().toUpperCase() === normalized);
   }
 
-  public async refreshBookingsFromSupabase(): Promise<BookingRecord[]> {
-    const client = getSupabaseBrowserClient();
-    if (!client) return this.getBookings();
-
+  private async loadPublicAvailabilitySlots(): Promise<BookingRecord[]> {
     try {
-      const { data, error } = await client
-        .from('bookings')
-        .select('*, customers(*), booking_items(*)')
-        .order('created_at', { ascending: false })
-        .limit(500);
+      const response = await fetch('/api/public/availability', {
+        method: 'GET',
+        cache: 'no-store',
+      });
 
-      if (error || !Array.isArray(data)) {
-        if (error) console.error('[store.refreshBookingsFromSupabase] Supabase error:', error);
+      if (!response.ok) {
+        console.error('[store.refreshBookingsFromSupabase] /api/public/availability HTTP', response.status);
         return this.getBookings();
       }
 
-      const mapped = (data as SupabaseBookingRow[]).map((row) =>
-        mapSupabaseRowToBooking(row, this.formulas)
-      );
+      const payload = (await response.json().catch(() => null)) as PublicAvailabilitySlot[] | null;
+      if (!Array.isArray(payload)) {
+        return this.getBookings();
+      }
 
-      this.bookings = this.deduplicateBookings([...mapped, ...this.bookings]);
-      this.saveToStorage();
+      const anonymized = payload.map((slot, idx) => mapAvailabilitySlotToBooking(slot, idx));
+      this.bookings = anonymized;
+      this.notify();
       return this.getBookings();
+    } catch (err) {
+      console.error('[store.refreshBookingsFromSupabase] Erreur /api/public/availability:', err);
+      return this.getBookings();
+    }
+  }
+
+  public async refreshBookingsFromSupabase(): Promise<BookingRecord[]> {
+    if (typeof window === 'undefined') return this.getBookings();
+
+    try {
+      const token = await getCurrentAccessToken();
+      if (token) {
+        const response = await fetch('/api/admin/bookings', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          cache: 'no-store',
+        });
+
+        if (response.ok) {
+          const payload = (await response.json().catch(() => null)) as
+            | { bookings?: SupabaseBookingRow[] }
+            | SupabaseBookingRow[]
+            | null;
+          const rows = Array.isArray(payload)
+            ? payload
+            : Array.isArray(payload?.bookings)
+            ? payload.bookings
+            : null;
+
+          if (rows) {
+            const mapped = rows.map((row) => mapSupabaseRowToBooking(row, this.formulas));
+            const existingRealBookings = this.bookings.filter(
+              (b) => !isAnonymizedAvailabilityBooking(b)
+            );
+            this.bookings = this.deduplicateBookings([...mapped, ...existingRealBookings]);
+            this.saveToStorage();
+            return this.getBookings();
+          }
+          return this.getBookings();
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          return this.loadPublicAvailabilitySlots();
+        }
+
+        console.error('[store.refreshBookingsFromSupabase] /api/admin/bookings HTTP', response.status);
+        return this.getBookings();
+      }
+
+      return this.loadPublicAvailabilitySlots();
     } catch (err) {
       console.error('[store.refreshBookingsFromSupabase] Exception:', err);
       return this.getBookings();
@@ -1178,22 +1297,25 @@ class LaserQuestStore {
     const normalized = ref.trim().toUpperCase();
     if (!normalized) return null;
 
-    const client = getSupabaseBrowserClient();
-    if (client) {
+    if (typeof window !== 'undefined') {
       try {
-        const { data, error } = await client
-          .from('bookings')
-          .select('*, customers(*), booking_items(*)')
-          .ilike('code', normalized)
-          .maybeSingle();
+        const response = await fetch(`/api/public/booking?code=${encodeURIComponent(normalized)}`, {
+          method: 'GET',
+          cache: 'no-store',
+        });
 
-        if (error) {
-          console.error('[store.fetchBookingByRef] Supabase error:', error);
-        } else if (data) {
-          const mapped = mapSupabaseRowToBooking(data as SupabaseBookingRow, this.formulas);
-          this.bookings = this.deduplicateBookings([mapped, ...this.bookings]);
-          this.saveToStorage();
-          return mapped;
+        if (response.ok) {
+          const payload = (await response.json().catch(() => null)) as {
+            booking?: BookingRecord;
+          } | null;
+          if (payload?.booking) {
+            const mapped = normalizeBookingRecord(payload.booking);
+            this.bookings = this.deduplicateBookings([mapped, ...this.bookings]);
+            this.saveToStorage();
+            return mapped;
+          }
+        } else if (response.status !== 404) {
+          console.error('[store.fetchBookingByRef] /api/public/booking HTTP', response.status);
         }
       } catch (err) {
         console.error('[store.fetchBookingByRef] Exception:', err);
@@ -1376,130 +1498,111 @@ class LaserQuestStore {
   }
 
   private async syncCreateBookingToSupabase(booking: BookingRecord): Promise<void> {
-    if (!isSupabaseConfigured()) return;
-    const client = getSupabaseBrowserClient();
-    if (!client) return;
+    if (typeof window === 'undefined') return;
 
     try {
-      const phone = booking.customerPhone || booking.customer.phone || '';
-      let customerId: string | undefined;
-
-      if (phone) {
-        const { data: existingCustomer, error: lookupError } = await client
-          .from('customers')
-          .select('id')
-          .eq('phone', phone)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (lookupError) {
-          console.error('[store.syncCreateBookingToSupabase] Customer lookup error:', lookupError);
-        }
-
-        if (existingCustomer?.id) {
-          customerId = existingCustomer.id;
-          const { error: updateCustError } = await client
-            .from('customers')
-            .update({
-              full_name: booking.customerName,
-              email: booking.customerEmail || null,
-              customer_type: booking.customer.customerType || 'b2c',
-              company_name: booking.customer.companyName ?? null,
-              siret: booking.customer.siret ?? null,
-              ...(booking.customer.marketingOptIn
-                ? {
-                    marketing_opt_in: true,
-                    marketing_opt_in_at: booking.customer.marketingOptInAt || new Date().toISOString(),
-                  }
-                : {}),
-            })
-            .eq('id', customerId);
-          if (updateCustError) {
-            console.error('[store.syncCreateBookingToSupabase] Customer update error:', updateCustError);
-          }
-        }
+      const token = await getCurrentAccessToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
       }
 
-      if (!customerId) {
-        const { data: insertedCustomer, error: custError } = await client
-          .from('customers')
-          .insert({
-            customer_type: booking.customer.customerType || 'b2c',
-            full_name: booking.customerName,
-            phone: phone || 'Non renseigné',
-            email: booking.customerEmail || null,
-            company_name: booking.customer.companyName ?? null,
-            siret: booking.customer.siret ?? null,
-            marketing_opt_in: Boolean(booking.customer.marketingOptIn),
-            marketing_opt_in_at: booking.customer.marketingOptIn
-              ? booking.customer.marketingOptInAt || new Date().toISOString()
-              : null,
-          })
-          .select('id')
-          .single();
+      const localCode = booking.bookingRef.trim().toUpperCase();
+      const payload = {
+        formulaId: booking.formulaId,
+        formulaName: booking.formulaName,
+        date: booking.date,
+        timeSlot: booking.timeSlot,
+        durationMinutes: booking.durationTotalMinutes,
+        playersCount: booking.playersCount,
+        isExclusive: Boolean(booking.isExclusive),
+        ageGroup: booking.ageGroup || 'mixed',
+        source: booking.source,
+        charterDiscountPercent: booking.charterDiscountPercent ?? 0,
+        totalAmountTtc: booking.totalAmount,
+        depositAmountTtc: booking.depositAmount,
+        paidAmountTtc: booking.paidAmount,
+        paymentStatus: booking.paymentStatus,
+        expiresAt: booking.expiresAt ?? null,
+        notes: booking.notes || booking.customer.notes || undefined,
+        customer: {
+          fullName: booking.customerName || booking.customer.fullName,
+          phone: booking.customerPhone || booking.customer.phone || '',
+          email: booking.customerEmail || booking.customer.email || null,
+          notes: booking.customer.notes,
+          customerType: booking.customer.customerType || 'b2c',
+          companyName: booking.customer.companyName ?? null,
+          siret: booking.customer.siret ?? null,
+          marketingOptIn: Boolean(booking.customer.marketingOptIn),
+          marketingOptInAt: booking.customer.marketingOptIn
+            ? booking.customer.marketingOptInAt || new Date().toISOString()
+            : null,
+        },
+        items: (booking.items || []).map((item) => ({
+          label: item.label,
+          quantity: item.quantity,
+          unitPriceTtc: item.unitPriceTtc,
+          vatRate: item.vatRate,
+          hiboutikProductId: item.hiboutikProductId ?? null,
+        })),
+        addons: booking.addons || [],
+      };
 
-        if (custError || !insertedCustomer?.id) {
-          console.error('[store.syncCreateBookingToSupabase] Insert customer error:', custError);
-          return;
-        }
-        customerId = insertedCustomer.id;
-      }
+      const response = await fetch('/api/public/booking', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
 
-      const normalizedCode = booking.bookingRef.trim().toUpperCase();
-      const { data: insertedBooking, error: bkgError } = await client
-        .from('bookings')
-        .insert({
-          id: booking.id,
-          code: normalizedCode,
-          customer_id: customerId,
-          date: booking.date,
-          start_time: booking.timeSlot.length === 5 ? `${booking.timeSlot}:00` : booking.timeSlot,
-          duration_minutes: booking.durationTotalMinutes,
-          formula_id: booking.formulaId,
-          players_count: booking.playersCount,
-          is_exclusive: Boolean(booking.isExclusive),
-          age_group: booking.ageGroup || 'mixed',
-          source: booking.source,
-          charter_discount_percent: booking.charterDiscountPercent ?? 0,
-          total_amount_ttc: booking.totalAmount,
-          deposit_amount_ttc: booking.depositAmount,
-          paid_amount_ttc: booking.paidAmount,
-          payment_status: booking.paymentStatus,
-          checked_in: booking.checkInStatus === 'checked_in',
-          expires_at: booking.expiresAt ?? null,
-          stripe_session_id: booking.stripeSessionId ?? null,
-          notes: booking.notes || booking.customer.notes || null,
-        })
-        .select('id, code')
-        .single();
+      const data = (await response.json().catch(() => null)) as {
+        code?: string;
+        bookingCode?: string;
+        booking?: BookingRecord;
+        error?: string;
+      } | null;
 
-      if (bkgError || !insertedBooking?.id) {
-        console.error('[store.syncCreateBookingToSupabase] Insert booking error:', bkgError);
+      if (!response.ok) {
+        console.error(
+          `[store.syncCreateBookingToSupabase] HTTP ${response.status}:`,
+          data?.error || 'Erreur serveur lors de la création de la réservation.'
+        );
         return;
       }
 
-      const items = booking.items || [];
-      if (items.length > 0) {
-        const { error: itemsError } = await client.from('booking_items').insert(
-          items.map((item) => ({
-            booking_id: insertedBooking.id,
-            label: item.label,
-            quantity: item.quantity,
-            unit_price_ttc: item.unitPriceTtc,
-            vat_rate: item.vatRate,
-            hiboutik_product_id: item.hiboutikProductId ?? null,
-          }))
-        );
-        if (itemsError) {
-          console.error('[store.syncCreateBookingToSupabase] Insert booking_items error:', itemsError);
-        }
-      }
+      const serverBooking = data?.booking;
+      const serverCode = (serverBooking?.bookingRef || data?.code || data?.bookingCode || localCode)
+        .trim()
+        .toUpperCase();
+      const serverId = serverBooking?.id || booking.id;
+      const serverCustomerId = serverBooking?.customerId || booking.customerId;
+      const serverItems =
+        Array.isArray(serverBooking?.items) && serverBooking.items.length > 0
+          ? serverBooking.items
+          : booking.items;
+
+      // Aligne strictement la référence locale sur le code unique retourné par le serveur
+      booking.id = serverId;
+      booking.bookingRef = serverCode;
+      if (serverCustomerId) booking.customerId = serverCustomerId;
+      if (serverItems) booking.items = serverItems;
 
       this.bookings = this.deduplicateBookings(
         this.bookings.map((b) =>
-          b.id === booking.id || b.bookingRef.trim().toUpperCase() === normalizedCode
-            ? { ...b, id: insertedBooking.id, bookingRef: insertedBooking.code, customerId }
+          b.id === booking.id || b.bookingRef.trim().toUpperCase() === localCode
+            ? {
+                ...b,
+                id: serverId,
+                bookingRef: serverCode,
+                customerId: serverCustomerId ?? b.customerId,
+                items: serverItems ?? b.items,
+                paymentStatus: serverBooking?.paymentStatus ?? b.paymentStatus,
+                paidAmount:
+                  typeof serverBooking?.paidAmount === 'number'
+                    ? serverBooking.paidAmount
+                    : b.paidAmount,
+                expiresAt:
+                  serverBooking?.expiresAt !== undefined ? serverBooking.expiresAt : b.expiresAt,
+              }
             : b
         )
       );
@@ -1512,18 +1615,64 @@ class LaserQuestStore {
   private async syncBookingUpdateByRef(
     bookingRef: string,
     patch: Record<string, unknown>
-  ): Promise<void> {
-    if (!isSupabaseConfigured()) return;
-    const client = getSupabaseBrowserClient();
-    if (!client) return;
+  ): Promise<{ ok: boolean; status?: number; error?: string }> {
+    if (typeof window === 'undefined') {
+      return { ok: false, error: 'Environnement navigateur requis.' };
+    }
+
+    const normalizedCode = bookingRef.trim().toUpperCase();
     try {
-      const { error } = await client
-        .from('bookings')
-        .update(patch)
-        .eq('code', bookingRef.trim().toUpperCase());
-      if (error) console.error('[store.syncBookingUpdateByRef] Supabase error:', error);
+      const token = await getCurrentAccessToken();
+      if (!token) {
+        const message =
+          'Une session administrateur valide est requise pour modifier une réservation (HTTP 401).';
+        console.error(`[store.syncBookingUpdateByRef] ${message}`);
+        return { ok: false, status: 401, error: message };
+      }
+
+      const response = await fetch('/api/admin/bookings', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          code: normalizedCode,
+          patch,
+        }),
+      });
+
+      const data = (await response.json().catch(() => null)) as {
+        booking?: SupabaseBookingRow;
+        error?: string;
+      } | null;
+
+      if (response.status === 401 || response.status === 403) {
+        const message =
+          data?.error ||
+          'Accès administrateur refusé : veuillez vous reconnecter sur /admin.';
+        console.error(`[store.syncBookingUpdateByRef] HTTP ${response.status} — ${message}`);
+        return { ok: false, status: response.status, error: message };
+      }
+
+      if (!response.ok) {
+        const message = data?.error || `Erreur serveur (HTTP ${response.status}).`;
+        console.error(`[store.syncBookingUpdateByRef] HTTP ${response.status} — ${message}`);
+        return { ok: false, status: response.status, error: message };
+      }
+
+      if (data?.booking) {
+        const mapped = mapSupabaseRowToBooking(data.booking, this.formulas);
+        this.bookings = this.deduplicateBookings([mapped, ...this.bookings]);
+        this.saveToStorage();
+      }
+
+      return { ok: true, status: response.status };
     } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Erreur réseau lors de la mise à jour.';
       console.error('[store.syncBookingUpdateByRef] Exception:', err);
+      return { ok: false, error: message };
     }
   }
 }
