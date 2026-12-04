@@ -30,6 +30,8 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [customer, setCustomer] = useState<CustomerDetails>({ fullName: '', email: '', phone: '', notes: '', marketingOptIn: false, marketingOptInAt: null });
   const [marketingOptIn, setMarketingOptIn] = useState<boolean>(false);
+  const [cgvAccepted, setCgvAccepted] = useState<boolean>(false);
+  const [cgvError, setCgvError] = useState<string | null>(null);
   const [lookupCode, setLookupCode] = useState<string>('');
   const [lookupError, setLookupError] = useState<string | null>(null);
 
@@ -38,6 +40,8 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
   // Payment State
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+  const processedStripeSessionRef = useRef<string | null>(null);
   const [completedBooking, setCompletedBooking] = useState<BookingRecord | null>(null);
 
   // Store state
@@ -80,7 +84,8 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
       const checkoutState = params.get('checkout');
       const sessionId = params.get('session_id');
 
-      if (checkoutState === 'success' && sessionId) {
+      if (checkoutState === 'success' && sessionId && processedStripeSessionRef.current !== sessionId) {
+        processedStripeSessionRef.current = sessionId;
         setIsProcessingPayment(true);
         fetch(`/api/checkout?session_id=${encodeURIComponent(sessionId)}`)
           .then((res) => res.json())
@@ -212,8 +217,18 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
   const handleConfirmPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSlot) return;
+    if (!selectedSlot || isSubmittingRef.current || isProcessingPayment) return;
 
+    if (!isAdmin && !cgvAccepted) {
+      const msg =
+        'Veuillez accepter les Conditions Générales de Vente et reconnaître la renonciation au droit de rétractation (art. L221-28, 12° du Code de la consommation) avant de procéder au paiement.';
+      setCgvError(msg);
+      setPaymentError(msg);
+      return;
+    }
+
+    isSubmittingRef.current = true;
+    setCgvError(null);
     setPaymentError(null);
     setIsProcessingPayment(true);
 
@@ -246,6 +261,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
       setCompletedBooking(newBooking);
       setIsProcessingPayment(false);
+      isSubmittingRef.current = false;
       setStep(5);
       if (onBookingCompleted) onBookingCompleted(newBooking);
       return;
@@ -276,6 +292,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
       const message = err instanceof Error ? err.message : 'Erreur de connexion avec Stripe.';
       setPaymentError(message);
       setIsProcessingPayment(false);
+      isSubmittingRef.current = false;
     }
   };
 
@@ -285,6 +302,8 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
     setCompletedBooking(null);
     setCustomer({ fullName: '', email: '', phone: '', notes: '', marketingOptIn: false, marketingOptInAt: null });
     setMarketingOptIn(false);
+    setCgvAccepted(false);
+    setCgvError(null);
     setPaymentError(null);
     setIsPayOnSite(false);
   };
@@ -796,7 +815,51 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
                 <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total :</span>
                 <span className="text-2xl font-black font-mono tracking-tight" style={{ color: 'var(--text-primary)' }}>{formatEuro(totalAmount)}</span>
               </div>
-              <button type="submit" disabled={isProcessingPayment} className="w-full py-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 25px var(--accent-glow)' }}>
+
+              {!isAdmin && (
+                <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={cgvAccepted}
+                      onChange={(e) => {
+                        setCgvAccepted(e.target.checked);
+                        if (e.target.checked) {
+                          setCgvError(null);
+                          setPaymentError(null);
+                        }
+                      }}
+                      className="mt-0.5 h-4 w-4 rounded accent-red-500 cursor-pointer shrink-0"
+                    />
+                    <span className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                      J&apos;accepte les{' '}
+                      <a
+                        href="/mentions-legales"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline font-semibold hover:opacity-80"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        Conditions Générales de Vente
+                      </a>{' '}
+                      et reconnais expressément que, s&apos;agissant d&apos;une activité de loisirs
+                      fournie à une date déterminée, le droit de rétractation de 14 jours ne
+                      s&apos;applique pas (art. L221-28, 12° du Code de la consommation).
+                    </span>
+                  </label>
+                  {cgvError && (
+                    <p className="text-[11px] font-semibold text-red-400">{cgvError}</p>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isProcessingPayment || (!isAdmin && !cgvAccepted)}
+                className="w-full py-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider disabled:opacity-45 disabled:cursor-not-allowed"
+                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: !isAdmin && !cgvAccepted ? 'none' : '0 0 25px var(--accent-glow)' }}
+              >
                 {isProcessingPayment ? 'Traitement...' : isPayOnSite ? `Valider (${formatEuro(totalAmount)} sur place)` : `Payer ${formatEuro(totalAmount)}`}
               </button>
             </div>

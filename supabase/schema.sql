@@ -183,3 +183,19 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reschedule_count INTEGER NO
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS original_start_time TIME;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS rescheduled_at TIMESTAMPTZ;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
+
+-- 9. Permissions SQL explicites (GRANT) — idempotent
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+GRANT SELECT, INSERT, UPDATE ON TABLE public.customers TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.bookings TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.booking_items TO anon, authenticated;
+
+GRANT ALL PRIVILEGES ON TABLE
+  public.customers,
+  public.bookings,
+  public.booking_items,
+  public.vouchers,
+  public.stripe_webhook_events,
+  public.admin_users
+TO service_role;

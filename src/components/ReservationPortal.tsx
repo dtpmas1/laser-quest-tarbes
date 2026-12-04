@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, ArrowLeft, Calendar, CheckCircle2, CreditCard,
+  AlertCircle, ArrowLeft, Calendar, CheckCircle2, CreditCard, Info,
   PhoneCall, RefreshCw, Shield, Sparkles, Users, XCircle,
 } from 'lucide-react';
 import type { ArenaConfig, BookingRecord, PaymentStatus } from '../types';
 import { laserStore, formatEuro } from '../services/store';
+import {
+  DEFAULT_RESCHEDULE_POLICY,
+  evaluateRescheduleEligibility,
+} from '../services/reschedulePolicy';
 import { ReservationReschedulePanel } from './ReservationReschedulePanel';
 
 interface ReservationPortalProps {
@@ -28,11 +32,17 @@ function formatDateFr(dateStr: string): string {
   });
 }
 
-function getHoursUntilSession(dateStr: string, timeSlot: string): number {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const [hh, mm] = (timeSlot || '00:00').split(':').map(Number);
-  if ([y, m, d, hh, mm].some(Number.isNaN)) return -1;
-  return (new Date(y, m - 1, d, hh, mm, 0).getTime() - Date.now()) / (1000 * 60 * 60);
+function formatDateTimeFr(isoStr: string | null | undefined): string | null {
+  if (!isoStr) return null;
+  const parsed = new Date(isoStr);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString('fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export const ReservationPortal: React.FC<ReservationPortalProps> = ({ bookingCode }) => {
@@ -71,10 +81,16 @@ export const ReservationPortal: React.FC<ReservationPortalProps> = ({ bookingCod
     return () => { active = false; unsub(); };
   }, [bookingCode]);
 
-  const canReschedule = useMemo(
-    () => Boolean(booking && booking.paymentStatus !== 'cancelled' && getHoursUntilSession(booking.date, booking.timeSlot) > 24),
-    [booking]
-  );
+  const rescheduleEligibility = useMemo(() => {
+    if (!booking) return null;
+    return evaluateRescheduleEligibility({
+      paymentStatus: booking.paymentStatus,
+      currentDate: booking.date,
+      currentStartTime: booking.timeSlot,
+      rescheduleCount: booking.rescheduleCount ?? 0,
+      policy: DEFAULT_RESCHEDULE_POLICY,
+    });
+  }, [booking]);
 
   const remainingAmount = useMemo(
     () => (booking ? Math.max(0, Number((booking.totalAmount - booking.paidAmount).toFixed(2))) : 0),
@@ -135,6 +151,18 @@ export const ReservationPortal: React.FC<ReservationPortalProps> = ({ bookingCod
   }
 
   const badge = STATUS_BADGES[booking.paymentStatus] || STATUS_BADGES.unpaid;
+  const alreadyRescheduled = (booking.rescheduleCount ?? 0) >= 1;
+  const rescheduledAtLabel = formatDateTimeFr(booking.rescheduledAt);
+
+  const handleRescheduledSuccess = async (serverMessage: string) => {
+    setActionError(null);
+    await laserStore.refreshBookingsFromSupabase();
+    const refreshed = await laserStore.fetchBookingByRef(bookingCode);
+    if (refreshed) {
+      setBooking(refreshed);
+    }
+    setRescheduleSuccess(serverMessage);
+  };
 
   return (
     <div className="space-y-6">
@@ -183,9 +211,20 @@ export const ReservationPortal: React.FC<ReservationPortalProps> = ({ bookingCod
             <h1 className="text-3xl sm:text-4xl font-black font-mono tracking-wider text-white mt-0.5">{booking.bookingRef}</h1>
             <p className="text-xs text-zinc-400 mt-1">Au nom de <strong className="text-zinc-200">{booking.customerName}</strong></p>
           </div>
-          <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold border" style={{ backgroundColor: badge.bg, color: badge.color, borderColor: badge.border }}>
-            {badge.label}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {alreadyRescheduled && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                title={rescheduledAtLabel ? `Replanifiée le ${rescheduledAtLabel}` : undefined}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Séance déjà replanifiée{rescheduledAtLabel ? ` · ${rescheduledAtLabel}` : ''}
+              </span>
+            )}
+            <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-bold border" style={{ backgroundColor: badge.bg, color: badge.color, borderColor: badge.border }}>
+              {badge.label}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -269,18 +308,27 @@ export const ReservationPortal: React.FC<ReservationPortalProps> = ({ bookingCod
           </div>
         )}
 
-        <ReservationReschedulePanel
-          booking={booking}
-          allBookings={allBookings}
-          arenaConfig={arenaConfig}
-          blockedDates={blockedDates}
-          canReschedule={canReschedule}
-          onRescheduled={(updated, d, t) => {
-            setBooking(updated);
-            setRescheduleSuccess(`Votre créneau a bien été déplacé au ${formatDateFr(d)} à ${t}.`);
-          }}
-          onError={(msg) => setActionError(msg)}
-        />
+        {rescheduleEligibility && (
+          <ReservationReschedulePanel
+            booking={booking}
+            allBookings={allBookings}
+            arenaConfig={arenaConfig}
+            blockedDates={blockedDates}
+            eligibility={rescheduleEligibility}
+            onRescheduled={handleRescheduledSuccess}
+            onError={(msg) => setActionError(msg || null)}
+          />
+        )}
+
+        <div className="p-3.5 rounded-xl border border-zinc-800/80 bg-zinc-900/40 flex items-start gap-2.5 text-[11px] leading-relaxed text-zinc-400">
+          <Info className="w-4 h-4 text-zinc-500 shrink-0 mt-0.5" />
+          <p>
+            Conformément à l&apos;article L221-28 (12°) du Code de la consommation, les prestations
+            de loisirs à date déterminée ne bénéficient pas du droit de rétractation de 14 jours.
+            La replanification autonome est offerte 1 fois jusqu&apos;à 48 h avant la séance, à tarif
+            identique.
+          </p>
+        </div>
       </div>
     </div>
   );

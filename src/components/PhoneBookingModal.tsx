@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   PhoneCall, X, Calendar, Users, CreditCard, CheckCircle2,
   Copy, Check, MessageSquare, Link2, Sparkles, AlertCircle, Plus, Minus
@@ -67,6 +67,9 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [createdBooking, setCreatedBooking] = useState<BookingRecord | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+  const wasOpenRef = useRef<boolean>(false);
 
   useEffect(() => {
     const unsub = laserStore.subscribe(() => {
@@ -79,15 +82,20 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
     return unsub;
   }, []);
 
+  // Initialise / réinitialise la modale UNIQUEMENT à l'ouverture (false -> true),
+  // jamais lorsqu'un parent met à jour initialDate (ex. onCreated -> setSelectedDate(b.date)).
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setDate(initialDate || getTodayString());
       setSelectedTimeSlot(initialTimeSlot || '');
       setCreatedBooking(null);
       setFormError(null);
       setCopied(false);
       setDepositTouched(false);
+      setIsSubmitting(false);
+      isSubmittingRef.current = false;
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, initialDate, initialTimeSlot]);
 
   const selectedFormula = useMemo(
@@ -102,11 +110,11 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
   }, [date, config, bookings, blockedDates]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || createdBooking) return;
     if (selectedTimeSlot && dailySlots.some((s) => s.startTime === selectedTimeSlot)) return;
     const firstOpen = dailySlots.find((s) => s.status !== 'closed' && s.bookedVests < s.maxVests);
     setSelectedTimeSlot(firstOpen ? firstOpen.startTime : dailySlots[0]?.startTime || '');
-  }, [dailySlots, selectedTimeSlot, isOpen]);
+  }, [dailySlots, selectedTimeSlot, isOpen, createdBooking]);
 
   useEffect(() => {
     if (selectedFormula && playersCount < selectedFormula.minPlayers) {
@@ -167,6 +175,7 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting || createdBooking) return;
     setFormError(null);
 
     if (!selectedFormula) {
@@ -194,6 +203,10 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
       return;
     }
 
+    // Verrou synchrone anti-double-soumission (double-clic / double-tap)
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
+
     let paymentStatus: PaymentStatus = 'unpaid';
     let depositAmount = 0;
     let cardBrand = 'Sur place';
@@ -208,29 +221,36 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
       cardBrand = 'Lien paiement';
     }
 
-    const created = laserStore.addBooking({
-      formula: selectedFormula,
-      date,
-      timeSlot: selectedTimeSlot,
-      playersCount,
-      customer: {
-        fullName: customerName.trim(),
-        phone: customerPhone.trim(),
-        email: customerEmail.trim(),
-      },
-      addons: addonsPayload,
-      items: bookingItemsPayload,
-      totalAmount,
-      depositAmount,
-      paidAmount: 0,
-      paymentStatus,
-      source: 'phone',
-      cardBrand,
-      last4: '---',
-    });
+    try {
+      const created = laserStore.addBooking({
+        formula: selectedFormula,
+        date,
+        timeSlot: selectedTimeSlot,
+        playersCount,
+        customer: {
+          fullName: customerName.trim(),
+          phone: customerPhone.trim(),
+          email: customerEmail.trim(),
+        },
+        addons: addonsPayload,
+        items: bookingItemsPayload,
+        totalAmount,
+        depositAmount,
+        paidAmount: 0,
+        paymentStatus,
+        source: 'phone',
+        cardBrand,
+        last4: '---',
+      });
 
-    setCreatedBooking(created);
-    if (onCreated) onCreated(created);
+      setCreatedBooking(created);
+      if (onCreated) onCreated(created);
+    } catch (err) {
+      console.error('[PhoneBookingModal] Erreur création réservation:', err);
+      setFormError('Impossible de créer la réservation. Veuillez réessayer.');
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   const handleCopyLink = async () => {
@@ -266,6 +286,8 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
     setDepositTouched(false);
     setFormError(null);
     setCopied(false);
+    setIsSubmitting(false);
+    isSubmittingRef.current = false;
   };
 
   const todayStr = getTodayString();
@@ -674,14 +696,15 @@ export const PhoneBookingModal: React.FC<PhoneBookingModalProps> = ({
             <button
               type="submit"
               form="phone-booking-form"
-              className="px-5 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer shrink-0 transition-all"
+              disabled={isSubmitting}
+              className="px-5 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer shrink-0 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               style={{
                 backgroundColor: 'var(--accent-primary)',
                 color: 'var(--accent-contrast)',
                 boxShadow: '0 0 18px var(--accent-glow)',
               }}
             >
-              Valider la résa
+              {isSubmitting ? 'Enregistrement...' : 'Valider la résa'}
             </button>
           </div>
         )}

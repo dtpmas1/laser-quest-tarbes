@@ -537,6 +537,10 @@ interface SupabaseBookingRow {
   expires_at: string | null;
   stripe_session_id: string | null;
   notes: string | null;
+  reschedule_count?: number | null;
+  original_start_time?: string | null;
+  rescheduled_at?: string | null;
+  reschedule_reason?: string | null;
   created_at: string;
   updated_at: string;
   customers?: SupabaseCustomerRow | SupabaseCustomerRow[] | null;
@@ -602,6 +606,13 @@ function mapSupabaseRowToBooking(row: SupabaseBookingRow, formulas: LaserFormula
     stripePaymentId: row.stripe_session_id || '',
     stripeCardBrand: row.source === 'phone' ? 'Sur place' : 'Carte',
     stripeLast4: '---',
+    rescheduleCount: Math.max(0, Number(row.reschedule_count ?? 0) || 0),
+    originalStartTime:
+      typeof row.original_start_time === 'string' && row.original_start_time.length >= 5
+        ? row.original_start_time.slice(0, 5)
+        : null,
+    rescheduledAt: row.rescheduled_at ?? null,
+    rescheduleReason: row.reschedule_reason ?? null,
     checkInStatus: row.checked_in ? 'checked_in' : 'pending',
     notes: row.notes || undefined,
     createdAt: row.created_at,
@@ -701,7 +712,9 @@ class LaserQuestStore {
       if (savedBookings) {
         const parsed = JSON.parse(savedBookings);
         if (Array.isArray(parsed)) {
-          this.bookings = parsed.map((b: BookingRecord) => normalizeBookingRecord(b));
+          this.bookings = this.deduplicateBookings(
+            parsed.map((b: BookingRecord) => normalizeBookingRecord(b))
+          );
         }
       }
       const savedBlockedDates = localStorage.getItem('lq_blocked_dates'); if (savedBlockedDates) this.blockedDates = JSON.parse(savedBlockedDates);
@@ -1089,6 +1102,34 @@ class LaserQuestStore {
     this.saveToStorage();
   }
 
+  private generateBookingUuid(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  private deduplicateBookings(records: BookingRecord[]): BookingRecord[] {
+    const seenIds = new Set<string>();
+    const seenRefs = new Set<string>();
+    const result: BookingRecord[] = [];
+    for (const record of records) {
+      const normRef = (record.bookingRef || '').trim().toUpperCase();
+      const normId = (record.id || '').trim();
+      if ((normId && seenIds.has(normId)) || (normRef && seenRefs.has(normRef))) {
+        continue;
+      }
+      if (normId) seenIds.add(normId);
+      if (normRef) seenRefs.add(normRef);
+      result.push(record);
+    }
+    return result;
+  }
+
   private generateUniqueBookingRef(): string {
     const existing = new Set(this.bookings.map((b) => b.bookingRef.toUpperCase()));
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -1101,7 +1142,7 @@ class LaserQuestStore {
 
   public getBookingByRef(ref: string): BookingRecord | undefined {
     const normalized = ref.trim().toUpperCase();
-    return this.bookings.find((b) => b.bookingRef.toUpperCase() === normalized);
+    return this.bookings.find((b) => b.bookingRef.trim().toUpperCase() === normalized);
   }
 
   public async refreshBookingsFromSupabase(): Promise<BookingRecord[]> {
@@ -1116,7 +1157,7 @@ class LaserQuestStore {
         .limit(500);
 
       if (error || !Array.isArray(data)) {
-        if (error) console.warn('Supabase refreshBookings error:', error.message);
+        if (error) console.error('[store.refreshBookingsFromSupabase] Supabase error:', error);
         return this.getBookings();
       }
 
@@ -1124,13 +1165,11 @@ class LaserQuestStore {
         mapSupabaseRowToBooking(row, this.formulas)
       );
 
-      const remoteRefs = new Set(mapped.map((b) => b.bookingRef.toUpperCase()));
-      const localOnly = this.bookings.filter((b) => !remoteRefs.has(b.bookingRef.toUpperCase()));
-      this.bookings = [...mapped, ...localOnly];
+      this.bookings = this.deduplicateBookings([...mapped, ...this.bookings]);
       this.saveToStorage();
       return this.getBookings();
     } catch (err) {
-      console.warn('Supabase refreshBookings exception:', err);
+      console.error('[store.refreshBookingsFromSupabase] Exception:', err);
       return this.getBookings();
     }
   }
@@ -1145,22 +1184,19 @@ class LaserQuestStore {
         const { data, error } = await client
           .from('bookings')
           .select('*, customers(*), booking_items(*)')
-          .eq('code', normalized)
+          .ilike('code', normalized)
           .maybeSingle();
 
-        if (!error && data) {
+        if (error) {
+          console.error('[store.fetchBookingByRef] Supabase error:', error);
+        } else if (data) {
           const mapped = mapSupabaseRowToBooking(data as SupabaseBookingRow, this.formulas);
-          const idx = this.bookings.findIndex((b) => b.bookingRef.toUpperCase() === normalized);
-          if (idx >= 0) {
-            this.bookings = this.bookings.map((b, i) => (i === idx ? mapped : b));
-          } else {
-            this.bookings = [mapped, ...this.bookings];
-          }
+          this.bookings = this.deduplicateBookings([mapped, ...this.bookings]);
           this.saveToStorage();
           return mapped;
         }
       } catch (err) {
-        console.warn('Supabase fetchBookingByRef exception:', err);
+        console.error('[store.fetchBookingByRef] Exception:', err);
       }
     }
 
@@ -1169,7 +1205,7 @@ class LaserQuestStore {
 
   public addBooking(bookingData: CreateBookingInput): BookingRecord {
     const bookingRef = this.generateUniqueBookingRef();
-    const newId = `bkg-${Date.now()}`;
+    const newId = this.generateBookingUuid();
     let assignedTable: string | undefined = undefined;
     if (bookingData.formula.includesTable) {
       const tableNames = ['Table Alpha', 'Table Beta', 'Table Gamma', 'Table Delta'];
@@ -1349,7 +1385,7 @@ class LaserQuestStore {
       let customerId: string | undefined;
 
       if (phone) {
-        const { data: existingCustomer } = await client
+        const { data: existingCustomer, error: lookupError } = await client
           .from('customers')
           .select('id')
           .eq('phone', phone)
@@ -1357,9 +1393,13 @@ class LaserQuestStore {
           .limit(1)
           .maybeSingle();
 
+        if (lookupError) {
+          console.error('[store.syncCreateBookingToSupabase] Customer lookup error:', lookupError);
+        }
+
         if (existingCustomer?.id) {
           customerId = existingCustomer.id;
-          await client
+          const { error: updateCustError } = await client
             .from('customers')
             .update({
               full_name: booking.customerName,
@@ -1375,6 +1415,9 @@ class LaserQuestStore {
                 : {}),
             })
             .eq('id', customerId);
+          if (updateCustError) {
+            console.error('[store.syncCreateBookingToSupabase] Customer update error:', updateCustError);
+          }
         }
       }
 
@@ -1397,16 +1440,18 @@ class LaserQuestStore {
           .single();
 
         if (custError || !insertedCustomer?.id) {
-          console.warn('Supabase insert customer error:', custError?.message);
+          console.error('[store.syncCreateBookingToSupabase] Insert customer error:', custError);
           return;
         }
         customerId = insertedCustomer.id;
       }
 
+      const normalizedCode = booking.bookingRef.trim().toUpperCase();
       const { data: insertedBooking, error: bkgError } = await client
         .from('bookings')
         .insert({
-          code: booking.bookingRef,
+          id: booking.id,
+          code: normalizedCode,
           customer_id: customerId,
           date: booking.date,
           start_time: booking.timeSlot.length === 5 ? `${booking.timeSlot}:00` : booking.timeSlot,
@@ -1426,17 +1471,17 @@ class LaserQuestStore {
           stripe_session_id: booking.stripeSessionId ?? null,
           notes: booking.notes || booking.customer.notes || null,
         })
-        .select('id')
+        .select('id, code')
         .single();
 
       if (bkgError || !insertedBooking?.id) {
-        console.warn('Supabase insert booking error:', bkgError?.message);
+        console.error('[store.syncCreateBookingToSupabase] Insert booking error:', bkgError);
         return;
       }
 
       const items = booking.items || [];
       if (items.length > 0) {
-        await client.from('booking_items').insert(
+        const { error: itemsError } = await client.from('booking_items').insert(
           items.map((item) => ({
             booking_id: insertedBooking.id,
             label: item.label,
@@ -1446,16 +1491,21 @@ class LaserQuestStore {
             hiboutik_product_id: item.hiboutikProductId ?? null,
           }))
         );
+        if (itemsError) {
+          console.error('[store.syncCreateBookingToSupabase] Insert booking_items error:', itemsError);
+        }
       }
 
-      this.bookings = this.bookings.map((b) =>
-        b.bookingRef === booking.bookingRef
-          ? { ...b, id: insertedBooking.id, customerId }
-          : b
+      this.bookings = this.deduplicateBookings(
+        this.bookings.map((b) =>
+          b.id === booking.id || b.bookingRef.trim().toUpperCase() === normalizedCode
+            ? { ...b, id: insertedBooking.id, bookingRef: insertedBooking.code, customerId }
+            : b
+        )
       );
       this.saveToStorage();
     } catch (err) {
-      console.warn('Supabase syncCreateBooking exception:', err);
+      console.error('[store.syncCreateBookingToSupabase] Exception:', err);
     }
   }
 
@@ -1471,9 +1521,9 @@ class LaserQuestStore {
         .from('bookings')
         .update(patch)
         .eq('code', bookingRef.trim().toUpperCase());
-      if (error) console.warn('Supabase update booking error:', error.message);
+      if (error) console.error('[store.syncBookingUpdateByRef] Supabase error:', error);
     } catch (err) {
-      console.warn('Supabase update booking exception:', err);
+      console.error('[store.syncBookingUpdateByRef] Exception:', err);
     }
   }
 }
