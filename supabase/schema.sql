@@ -184,12 +184,121 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS original_start_time TIME;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS rescheduled_at TIMESTAMPTZ;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
 
--- 9. Permissions SQL explicites (GRANT) — idempotent
+-- 9. Sécurité RLS strict & permissions SQL explicites (Chantier D — Lot 3/3) — idempotent
+ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.booking_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vouchers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stripe_webhook_events ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "customers_admin_only" ON public.customers;
+DROP POLICY IF EXISTS "bookings_admin_only" ON public.bookings;
+DROP POLICY IF EXISTS "booking_items_admin_only" ON public.booking_items;
+DROP POLICY IF EXISTS "vouchers_admin_only" ON public.vouchers;
+DROP POLICY IF EXISTS "stripe_webhook_events_admin_only" ON public.stripe_webhook_events;
+
+CREATE POLICY "customers_admin_only"
+  ON public.customers
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  );
+
+CREATE POLICY "bookings_admin_only"
+  ON public.bookings
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  );
+
+CREATE POLICY "booking_items_admin_only"
+  ON public.booking_items
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  );
+
+CREATE POLICY "vouchers_admin_only"
+  ON public.vouchers
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  );
+
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
-GRANT SELECT, INSERT, UPDATE ON TABLE public.customers TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE ON TABLE public.bookings TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.booking_items TO anon, authenticated;
+-- Aucun accès direct anon sur les tables métier et techniques (tout passe par les routes /api/* serveur)
+REVOKE ALL ON TABLE
+  public.customers,
+  public.bookings,
+  public.booking_items,
+  public.vouchers,
+  public.stripe_webhook_events
+FROM anon;
+
+-- Table technique stripe_webhook_events strictement réservée au serveur (service_role)
+REVOKE ALL ON TABLE public.stripe_webhook_events FROM authenticated;
+
+GRANT SELECT ON TABLE public.admin_users TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.customers TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.bookings TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.booking_items TO authenticated;
 
 GRANT ALL PRIVILEGES ON TABLE
   public.customers,
