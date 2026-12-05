@@ -267,6 +267,7 @@ export interface CreateBookingInput {
   expiresAt?: string | null;
   stripeSessionId?: string | null;
   items?: BookingItem[];
+  voucherCode?: string | null;
   cardBrand: string;
   last4: string;
   stripePaymentId?: string;

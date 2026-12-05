@@ -2,8 +2,17 @@ import type {
   AgeGroup, ArenaConfig, BlockedSlotsMap, BookingAddon, BookingAddonSelection, BookingItem,
   BookingOption, BookingRecord, BookingSource, CreateBookingInput, CustomerType,
   HiboutikSyncStatus, LaserFormula, PaymentStatus, ScheduleOverride, ScheduleSettings,
-  ThemeVariables, TimeSlot,
+  ThemeVariables, TimeSlot, VoucherKind, VoucherVatRegime,
 } from '../types';
+
+export interface CreateBookingServerResult {
+  ok: boolean;
+  status?: number;
+  bookingCode?: string;
+  booking?: BookingRecord;
+  fullyCoveredByVoucher?: boolean;
+  error?: string;
+}
 import { applyThemeVariables, THEME_PRESETS } from './themePresets';
 import { getCurrentAccessToken } from './auth';
 
@@ -586,6 +595,12 @@ interface SupabaseBookingRow {
   age_group: AgeGroup;
   source: BookingSource;
   charter_discount_percent: number;
+  subtotal_amount_ttc?: number | null;
+  voucher_code?: string | null;
+  voucher_kind?: VoucherKind | null;
+  voucher_vat_regime?: VoucherVatRegime | null;
+  voucher_discount_ttc?: number | null;
+  voucher_redeemed_at?: string | null;
   total_amount_ttc: number;
   deposit_amount_ttc: number;
   paid_amount_ttc: number;
@@ -662,6 +677,15 @@ function mapSupabaseRowToBooking(row: SupabaseBookingRow, formulas: LaserFormula
     depositAmount: Number(row.deposit_amount_ttc) || 0,
     paidAmount: Number(row.paid_amount_ttc) || 0,
     paidAmountTtc: Number(row.paid_amount_ttc) || 0,
+    voucherCode: row.voucher_code ?? null,
+    voucherKind: (row.voucher_kind as VoucherKind | null) ?? null,
+    voucherVatRegime: (row.voucher_vat_regime as VoucherVatRegime | null) ?? null,
+    subtotalAmountTtc:
+      row.subtotal_amount_ttc !== undefined && row.subtotal_amount_ttc !== null
+        ? Number(row.subtotal_amount_ttc) || 0
+        : Number(row.total_amount_ttc) || 0,
+    voucherDiscountTtc: Math.max(0, Number(row.voucher_discount_ttc) || 0),
+    voucherRedeemedAt: row.voucher_redeemed_at ?? null,
     paymentStatus: row.payment_status,
     source: row.source || 'online',
     expiresAt: row.expires_at,
@@ -1384,6 +1408,9 @@ class LaserQuestStore {
       totalAmount: bookingData.totalAmount,
       depositAmount,
       paidAmount,
+      voucherCode: bookingData.voucherCode?.trim()
+        ? bookingData.voucherCode.trim().toUpperCase()
+        : null,
       paymentStatus,
       source,
       expiresAt: bookingData.expiresAt ?? null,
@@ -1400,6 +1427,150 @@ class LaserQuestStore {
     this.saveToStorage();
     void this.syncCreateBookingToSupabase(newBooking);
     return newBooking;
+  }
+
+  public async createBookingOnServer(
+    bookingData: CreateBookingInput
+  ): Promise<CreateBookingServerResult> {
+    if (typeof window === 'undefined') {
+      return { ok: false, error: 'Environnement navigateur requis.' };
+    }
+    try {
+      const token = await getCurrentAccessToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const items = buildDefaultBookingItems(bookingData);
+      const isOnSite = bookingData.cardBrand === 'Sur place';
+      const source: BookingSource = bookingData.source ?? (isOnSite ? 'phone' : 'online');
+      const paymentStatus: PaymentStatus =
+        bookingData.paymentStatus ?? (isOnSite ? 'unpaid' : 'pending_payment');
+      const depositAmount = Math.max(
+        0,
+        Math.min(bookingData.totalAmount, Number(bookingData.depositAmount ?? 0))
+      );
+      const paidAmount =
+        typeof bookingData.paidAmount === 'number' ? Math.max(0, bookingData.paidAmount) : 0;
+      const customerName = bookingData.customer.fullName.trim();
+      const customerPhone = bookingData.customer.phone.trim();
+      const customerEmail = (bookingData.customer.email || '').trim();
+      const cleanedVoucherCode = bookingData.voucherCode?.trim()
+        ? bookingData.voucherCode.trim().toUpperCase()
+        : undefined;
+
+      const payload = {
+        formulaId: bookingData.formula.id,
+        formulaName: bookingData.formula.name,
+        formula: {
+          id: bookingData.formula.id,
+          name: bookingData.formula.name,
+          pricingType: bookingData.formula.pricingType,
+          gamesCount: bookingData.formula.gamesCount,
+          pricePerPlayer: bookingData.formula.pricePerPlayer,
+          includedPlayers: bookingData.formula.includedPlayers,
+          extraPlayerPrice: bookingData.formula.extraPlayerPrice,
+          minPlayers: bookingData.formula.minPlayers,
+        },
+        date: bookingData.date,
+        timeSlot: bookingData.timeSlot,
+        durationMinutes: bookingData.formula.gamesCount * this.arenaConfig.gameDurationMinutes,
+        playersCount: bookingData.playersCount,
+        isExclusive: Boolean(bookingData.isExclusive),
+        ageGroup: bookingData.ageGroup || 'mixed',
+        source,
+        charterDiscountPercent: bookingData.charterDiscountPercent ?? 0,
+        totalAmountTtc: bookingData.totalAmount,
+        depositAmountTtc: depositAmount,
+        paidAmountTtc: paidAmount,
+        paymentStatus,
+        expiresAt: bookingData.expiresAt ?? null,
+        notes: bookingData.customer.notes || undefined,
+        customer: {
+          fullName: customerName,
+          phone: customerPhone,
+          email: customerEmail || null,
+          notes: bookingData.customer.notes,
+          customerType: bookingData.customer.customerType || 'b2c',
+          companyName: bookingData.customer.companyName ?? null,
+          siret: bookingData.customer.siret ?? null,
+          marketingOptIn: Boolean(bookingData.customer.marketingOptIn),
+          marketingOptInAt: bookingData.customer.marketingOptIn
+            ? bookingData.customer.marketingOptInAt || new Date().toISOString()
+            : null,
+        },
+        items: items.map((item) => ({
+          label: item.label,
+          quantity: item.quantity,
+          unitPriceTtc: item.unitPriceTtc,
+          vatRate: item.vatRate,
+          hiboutikProductId: item.hiboutikProductId ?? null,
+        })),
+        addons: bookingData.addons || [],
+        ...(cleanedVoucherCode ? { voucherCode: cleanedVoucherCode } : {}),
+      };
+
+      const response = await fetch('/api/public/booking', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        code?: string;
+        bookingCode?: string;
+        booking?: BookingRecord;
+        fullyCoveredByVoucher?: boolean;
+        error?: string;
+      } | null;
+
+      if (!response.ok) {
+        return {
+          ok: false,
+          status: response.status,
+          error: data?.error || `Impossible d'enregistrer la réservation (HTTP ${response.status}).`,
+        };
+      }
+
+      const bookingCode = (data?.bookingCode || data?.code || data?.booking?.bookingRef || '')
+        .trim()
+        .toUpperCase();
+      if (!bookingCode || !data?.booking) {
+        return {
+          ok: false,
+          status: response.status,
+          error: 'Réponse serveur incomplète lors de la création de la réservation.',
+        };
+      }
+
+      const mapped = normalizeBookingRecord({
+        ...data.booking,
+        bookingRef: bookingCode,
+        customerName: data.booking.customerName || customerName,
+        customerPhone: data.booking.customerPhone || customerPhone,
+        customerEmail: data.booking.customerEmail || customerEmail,
+        customer: {
+          ...data.booking.customer,
+          fullName: data.booking.customer?.fullName || customerName,
+          phone: data.booking.customer?.phone || customerPhone,
+          email: data.booking.customer?.email || customerEmail,
+        },
+        addons: bookingData.addons || [],
+      });
+      this.bookings = this.deduplicateBookings([mapped, ...this.bookings]);
+      this.saveToStorage();
+
+      return {
+        ok: true,
+        status: response.status,
+        bookingCode,
+        booking: mapped,
+        fullyCoveredByVoucher: Boolean(data.fullyCoveredByVoucher),
+      };
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Erreur réseau lors de la création de la réservation.';
+      console.error('[store.createBookingOnServer] Exception:', err);
+      return { ok: false, error: message };
+    }
   }
 
   public checkInBooking(bookingId: string) {
@@ -1546,6 +1717,7 @@ class LaserQuestStore {
           hiboutikProductId: item.hiboutikProductId ?? null,
         })),
         addons: booking.addons || [],
+        ...(booking.voucherCode ? { voucherCode: booking.voucherCode } : {}),
       };
 
       const response = await fetch('/api/public/booking', {
@@ -1596,6 +1768,34 @@ class LaserQuestStore {
                 customerId: serverCustomerId ?? b.customerId,
                 items: serverItems ?? b.items,
                 paymentStatus: serverBooking?.paymentStatus ?? b.paymentStatus,
+                totalAmount:
+                  typeof serverBooking?.totalAmount === 'number'
+                    ? serverBooking.totalAmount
+                    : b.totalAmount,
+                subtotalAmountTtc:
+                  typeof serverBooking?.subtotalAmountTtc === 'number'
+                    ? serverBooking.subtotalAmountTtc
+                    : b.subtotalAmountTtc,
+                voucherCode:
+                  serverBooking?.voucherCode !== undefined
+                    ? serverBooking.voucherCode
+                    : b.voucherCode,
+                voucherKind:
+                  serverBooking?.voucherKind !== undefined
+                    ? serverBooking.voucherKind
+                    : b.voucherKind,
+                voucherVatRegime:
+                  serverBooking?.voucherVatRegime !== undefined
+                    ? serverBooking.voucherVatRegime
+                    : b.voucherVatRegime,
+                voucherDiscountTtc:
+                  typeof serverBooking?.voucherDiscountTtc === 'number'
+                    ? serverBooking.voucherDiscountTtc
+                    : b.voucherDiscountTtc,
+                voucherRedeemedAt:
+                  serverBooking?.voucherRedeemedAt !== undefined
+                    ? serverBooking.voucherRedeemedAt
+                    : b.voucherRedeemedAt,
                 paidAmount:
                   typeof serverBooking?.paidAmount === 'number'
                     ? serverBooking.paidAmount

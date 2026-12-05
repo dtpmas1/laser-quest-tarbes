@@ -6,9 +6,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Calendar, Clock, Users, CreditCard, CheckCircle2, ChevronRight,
-  Shield, Sparkles, QrCode, Printer, RotateCcw, Cake, Crosshair, ArrowRight, Info, Lock, PhoneCall, Check
+  Shield, Sparkles, QrCode, Printer, RotateCcw, Cake, Crosshair, ArrowRight, Info, Lock, PhoneCall, Check,
+  Tag, X, Loader2
 } from 'lucide-react';
-import type { LaserFormula, TimeSlot, CustomerDetails, BookingRecord, ArenaConfig, BookingOption } from '../types';
+import type { LaserFormula, TimeSlot, CustomerDetails, BookingRecord, ArenaConfig, BookingOption, VoucherKind } from '../types';
 import {
   laserStore, DEFAULT_FORMULAS, generateDailySlots, getTodayString, formatEuro,
   calculateFormulaCost, formatTableDuration, formatFormulaRestrictionSummary,
@@ -40,9 +41,25 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
   // Payment State
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
+  const [submittingMode, setSubmittingMode] = useState<'deposit' | 'full' | 'voucher' | 'onsite' | null>(null);
+  const submitPaymentModeRef = useRef<'deposit' | 'full' | 'voucher' | 'onsite'>('full');
   const isSubmittingRef = useRef<boolean>(false);
   const processedStripeSessionRef = useRef<string | null>(null);
   const [completedBooking, setCompletedBooking] = useState<BookingRecord | null>(null);
+
+  // Bon cadeau / Code promo
+  const [voucherInput, setVoucherInput] = useState<string>('');
+  const [appliedVoucher, setAppliedVoucher] = useState<{
+    code: string;
+    label?: string;
+    voucherKind?: VoucherKind;
+    appliedAmountTtc: number;
+    finalTotalTtc: number;
+    message: string;
+  } | null>(null);
+  const [voucherLoading, setVoucherLoading] = useState<boolean>(false);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+  const appliedVoucherCodeRef = useRef<string | null>(null);
 
   // Store state
   const [arenaConfig, setArenaConfig] = useState<ArenaConfig>(laserStore.getArenaConfig());
@@ -197,7 +214,140 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
     () => buildBookingItemsWithOptions(selectedFormula, playersCount, formulaOptions, selectedOptions),
     [selectedFormula, playersCount, formulaOptions, selectedOptions]
   );
-  const totalAmount = Math.round((baseCost + optionsTotal) * 100) / 100;
+  const grossTotalTtc = Math.round((baseCost + optionsTotal) * 100) / 100;
+  const voucherDiscountTtc = appliedVoucher
+    ? Math.round(Math.min(grossTotalTtc, Math.max(0, appliedVoucher.appliedAmountTtc)) * 100) / 100
+    : 0;
+  const finalTotalTtc = appliedVoucher
+    ? Math.round(Math.max(0, appliedVoucher.finalTotalTtc) * 100) / 100
+    : grossTotalTtc;
+  const isFullyCoveredByVoucher = Boolean(appliedVoucher) && finalTotalTtc === 0;
+  const depositAmountTtc =
+    finalTotalTtc > 0 ? Math.round(finalTotalTtc * 0.3 * 100) / 100 : 0;
+  const canOfferDeposit =
+    finalTotalTtc > 0 && depositAmountTtc >= 0.5 && depositAmountTtc < finalTotalTtc;
+
+  useEffect(() => {
+    appliedVoucherCodeRef.current = appliedVoucher?.code ?? null;
+  }, [appliedVoucher]);
+
+  // Sécurité de recalcul : re-valider automatiquement le bon si le total brut TTC change
+  useEffect(() => {
+    const activeCode = appliedVoucherCodeRef.current;
+    if (!activeCode) return;
+
+    let cancelled = false;
+    setVoucherLoading(true);
+    fetch('/api/public/vouchers/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: activeCode, orderTotalTtc: grossTotalTtc }),
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => null)) as {
+          valid?: boolean;
+          code?: string;
+          label?: string;
+          voucherKind?: VoucherKind;
+          appliedAmountTtc?: number;
+          finalTotalTtc?: number;
+          message?: string;
+          error?: string;
+        } | null;
+        if (cancelled) return;
+        if (!res.ok || !data?.valid) {
+          setAppliedVoucher(null);
+          setVoucherError(
+            data?.message || data?.error || 'Ce bon n’est plus applicable suite à la modification du panier.'
+          );
+          return;
+        }
+        setAppliedVoucher({
+          code: data.code || activeCode,
+          label: data.label,
+          voucherKind: data.voucherKind,
+          appliedAmountTtc: Number(data.appliedAmountTtc) || 0,
+          finalTotalTtc: Number(data.finalTotalTtc) || 0,
+          message: data.message || 'Bon appliqué.',
+        });
+        setVoucherError(null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAppliedVoucher(null);
+          setVoucherError('Impossible de re-vérifier le bon après modification du montant.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setVoucherLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [grossTotalTtc]);
+
+  const handleApplyVoucher = async () => {
+    const cleaned = voucherInput.trim().toUpperCase();
+    if (!cleaned) {
+      setVoucherError('Veuillez saisir un code promo ou un bon cadeau.');
+      return;
+    }
+    setVoucherLoading(true);
+    setVoucherError(null);
+    setPaymentError(null);
+    try {
+      const response = await fetch('/api/public/vouchers/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: cleaned, orderTotalTtc: grossTotalTtc }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        valid?: boolean;
+        code?: string;
+        label?: string;
+        voucherKind?: VoucherKind;
+        appliedAmountTtc?: number;
+        finalTotalTtc?: number;
+        message?: string;
+        error?: string;
+      } | null;
+
+      if (!response.ok) {
+        setAppliedVoucher(null);
+        setVoucherError(data?.error || 'Impossible de valider ce code.');
+        return;
+      }
+      if (!data?.valid) {
+        setAppliedVoucher(null);
+        setVoucherError(data?.message || 'Code invalide ou expiré.');
+        return;
+      }
+
+      setAppliedVoucher({
+        code: data.code || cleaned,
+        label: data.label,
+        voucherKind: data.voucherKind,
+        appliedAmountTtc: Number(data.appliedAmountTtc) || 0,
+        finalTotalTtc: Number(data.finalTotalTtc) || 0,
+        message: data.message || 'Bon appliqué.',
+      });
+      setVoucherInput(data.code || cleaned);
+      setVoucherError(null);
+    } catch {
+      setAppliedVoucher(null);
+      setVoucherError('Erreur réseau lors de la vérification du code.');
+    } finally {
+      setVoucherLoading(false);
+    }
+  };
+
+  const handleRemoveVoucher = () => {
+    setAppliedVoucher(null);
+    setVoucherInput('');
+    setVoucherError(null);
+    setPaymentError(null);
+  };
 
   const handleToggleOption = (option: BookingOption) => {
     setSelectedOptions((prev) => {
@@ -221,13 +371,22 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
     if (!isAdmin && !cgvAccepted) {
       const msg =
-        'Veuillez accepter les Conditions Générales de Vente et reconnaître la renonciation au droit de rétractation (art. L221-28, 12° du Code de la consommation) avant de procéder au paiement.';
+        'Veuillez accepter les Conditions Générales de Vente et reconnaître la renonciation au droit de rétractation (art. L221-28, 12° du Code de la consommation) avant de confirmer votre réservation.';
       setCgvError(msg);
       setPaymentError(msg);
       return;
     }
 
+    const mode = isAdmin && isPayOnSite
+      ? 'onsite'
+      : isFullyCoveredByVoucher
+      ? 'voucher'
+      : submitPaymentModeRef.current === 'deposit' && canOfferDeposit
+      ? 'deposit'
+      : 'full';
+
     isSubmittingRef.current = true;
+    setSubmittingMode(mode);
     setCgvError(null);
     setPaymentError(null);
     setIsProcessingPayment(true);
@@ -241,7 +400,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
     };
 
     // Mode Admin : réservation téléphonique avec paiement sur place
-    if (isAdmin && isPayOnSite) {
+    if (mode === 'onsite') {
       const newBooking = laserStore.addBooking({
         formula: selectedFormula,
         date: selectedDate,
@@ -250,9 +409,10 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
         customer: customerPayload,
         addons: addonsPayload,
         items: bookingItemsPayload,
-        totalAmount,
+        totalAmount: finalTotalTtc,
         depositAmount: 0,
         paidAmount: 0,
+        voucherCode: appliedVoucher?.code || null,
         paymentStatus: 'unpaid',
         source: 'phone',
         cardBrand: 'Sur place',
@@ -261,37 +421,71 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
       setCompletedBooking(newBooking);
       setIsProcessingPayment(false);
+      setSubmittingMode(null);
       isSubmittingRef.current = false;
       setStep(5);
       if (onBookingCompleted) onBookingCompleted(newBooking);
       return;
     }
 
-    // Paiement en ligne via Stripe Checkout
+    // Création serveur atomique via POST /api/public/booking (recalcul bon anti-fraude)
     try {
-      const response = await fetch('/api/checkout', {
+      const serverResult = await laserStore.createBookingOnServer({
+        formula: selectedFormula,
+        date: selectedDate,
+        timeSlot: selectedSlot.startTime,
+        playersCount,
+        customer: customerPayload,
+        addons: addonsPayload,
+        items: bookingItemsPayload,
+        totalAmount: grossTotalTtc,
+        depositAmount: canOfferDeposit ? depositAmountTtc : 0,
+        paidAmount: 0,
+        voucherCode: appliedVoucher?.code || null,
+        paymentStatus: 'pending_payment',
+        source: 'online',
+        cardBrand: isFullyCoveredByVoucher ? 'Bon cadeau' : 'Carte',
+        last4: '---',
+      });
+
+      if (!serverResult.ok || !serverResult.bookingCode || !serverResult.booking) {
+        throw new Error(
+          serverResult.error || 'Impossible d’enregistrer la réservation côté serveur.'
+        );
+      }
+
+      // Cas 100 % couvert par le bon : pas d'appel Stripe, redirection vers le portail réservation
+      if (serverResult.fullyCoveredByVoucher) {
+        if (onBookingCompleted) onBookingCompleted(serverResult.booking);
+        window.location.href = `/reservation/${encodeURIComponent(serverResult.bookingCode)}`;
+        return;
+      }
+
+      // Paiement en ligne via Stripe Checkout (acompte ou paiement intégral)
+      const checkoutPaymentMode: 'deposit' | 'full' = mode === 'deposit' ? 'deposit' : 'full';
+      const response = await fetch('/api/create-checkout-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          formula: selectedFormula,
-          date: selectedDate,
-          timeSlot: selectedSlot.startTime,
-          playersCount,
-          customer: customerPayload,
-          addons: addonsPayload,
+          bookingCode: serverResult.bookingCode,
+          paymentMode: checkoutPaymentMode,
         }),
       });
 
-      const data = await response.json();
-      if (!response.ok || !data.url) {
-        throw new Error(data.error || 'Impossible d’initialiser la session Stripe Checkout.');
+      const data = (await response.json().catch(() => null)) as {
+        url?: string;
+        error?: string;
+      } | null;
+      if (!response.ok || !data?.url) {
+        throw new Error(data?.error || 'Impossible d’initialiser la session Stripe Checkout.');
       }
 
       window.location.href = data.url;
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Erreur de connexion avec Stripe.';
+      const message = err instanceof Error ? err.message : 'Erreur de connexion au serveur.';
       setPaymentError(message);
       setIsProcessingPayment(false);
+      setSubmittingMode(null);
       isSubmittingRef.current = false;
     }
   };
@@ -306,6 +500,11 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
     setCgvError(null);
     setPaymentError(null);
     setIsPayOnSite(false);
+    setVoucherInput('');
+    setAppliedVoucher(null);
+    setVoucherError(null);
+    setVoucherLoading(false);
+    setSubmittingMode(null);
   };
 
   const handleQuickLookup = (e: React.FormEvent) => {
@@ -703,7 +902,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
           )}
           <div className="flex items-center justify-between pt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
             <button onClick={() => setStep(2)} className="px-4 py-2.5 text-xs font-semibold rounded-xl border cursor-pointer" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>Retour</button>
-            <button onClick={() => setStep(4)} className="flex items-center gap-2 px-6 py-3 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 20px var(--accent-glow)' }}>Validation ({formatEuro(totalAmount)}) <ArrowRight className="w-4 h-4" /></button>
+            <button onClick={() => setStep(4)} className="flex items-center gap-2 px-6 py-3 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider" style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 20px var(--accent-glow)' }}>Validation ({formatEuro(finalTotalTtc)}) <ArrowRight className="w-4 h-4" /></button>
           </div>
         </div>
       )}
@@ -751,6 +950,90 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
 
             {!isPayOnSite && (
               <div className="p-5 rounded-2xl border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+                <div className="flex items-center gap-2">
+                  <Tag className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                  <h3 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                    Vous avez un code promo ou un bon cadeau ?
+                  </h3>
+                </div>
+                {appliedVoucher ? (
+                  <div className="p-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          <Check className="w-3.5 h-3.5" />
+                          {appliedVoucher.code}
+                        </span>
+                        {appliedVoucher.label && (
+                          <span className="text-xs font-semibold text-emerald-200 truncate">{appliedVoucher.label}</span>
+                        )}
+                      </div>
+                      <p className="text-xs font-bold text-emerald-300">
+                        Remise appliquée : -{formatEuro(voucherDiscountTtc)} TTC
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={voucherLoading || isProcessingPayment}
+                      onClick={handleRemoveVoucher}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-500/35 text-emerald-200 hover:bg-emerald-500/15 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Retirer
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={voucherInput}
+                      onChange={(e) => {
+                        setVoucherInput(e.target.value.toUpperCase());
+                        if (voucherError) setVoucherError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleApplyVoucher();
+                        }
+                      }}
+                      placeholder="Ex: CADEAU-XXXX ou PROMO10"
+                      disabled={voucherLoading || isProcessingPayment}
+                      className="flex-1 px-3 py-2 text-xs font-mono uppercase tracking-wider rounded-lg border"
+                      style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                      aria-label="Code promo ou bon cadeau"
+                    />
+                    <button
+                      type="button"
+                      disabled={voucherLoading || isProcessingPayment || !voucherInput.trim()}
+                      onClick={() => void handleApplyVoucher()}
+                      className="px-4 py-2 text-xs font-bold rounded-lg border transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5"
+                      style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-focus)', color: 'var(--text-primary)' }}
+                    >
+                      {voucherLoading ? (<><Loader2 className="w-3.5 h-3.5 animate-spin" />Vérification...</>) : 'Appliquer'}
+                    </button>
+                  </div>
+                )}
+                {voucherError && <p className="text-xs font-semibold text-red-400">{voucherError}</p>}
+              </div>
+            )}
+
+            {!isPayOnSite && isFullyCoveredByVoucher && (
+              <div className="p-5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-emerald-200">
+                    Réservation intégralement couverte par votre bon — 0,00 € à régler
+                  </h3>
+                  <p className="text-xs text-emerald-300/90 leading-relaxed">
+                    Aucun paiement par carte bancaire n&apos;est requis. Acceptez les CGV et confirmez votre réservation pour bloquer immédiatement votre créneau.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!isPayOnSite && !isFullyCoveredByVoucher && (
+              <div className="p-5 rounded-2xl border space-y-3" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <CreditCard className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
@@ -761,7 +1044,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
                   </span>
                 </div>
                 <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  En cliquant sur le bouton de paiement, vous serez redirigé vers l’interface officielle sécurisée <strong>Stripe Checkout</strong> pour régler votre session par Carte Bancaire, Apple Pay ou Google Pay.
+                  En cliquant sur un bouton de paiement, vous serez redirigé vers l’interface officielle sécurisée <strong>Stripe Checkout</strong> pour régler votre acompte ou la totalité par Carte Bancaire, Apple Pay ou Google Pay.
                 </p>
               </div>
             )}
@@ -811,9 +1094,29 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
                   </div>
                 )}
               </div>
-              <div className="pt-3 border-t flex items-baseline justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
-                <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total :</span>
-                <span className="text-2xl font-black font-mono tracking-tight" style={{ color: 'var(--text-primary)' }}>{formatEuro(totalAmount)}</span>
+              <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                {appliedVoucher && voucherDiscountTtc > 0 && (
+                  <>
+                    <div className="flex items-center justify-between text-xs">
+                      <span style={{ color: 'var(--text-muted)' }}>Sous-total TTC :</span>
+                      <span className="font-mono font-semibold" style={{ color: 'var(--text-primary)' }}>
+                        {formatEuro(grossTotalTtc)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-emerald-400">
+                      <span>Bon / Remise ({appliedVoucher.code}) :</span>
+                      <span className="font-mono font-bold">-{formatEuro(voucherDiscountTtc)} TTC</span>
+                    </div>
+                  </>
+                )}
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    {appliedVoucher && voucherDiscountTtc > 0 ? 'Net à payer TTC :' : 'Total TTC :'}
+                  </span>
+                  <span className="text-2xl font-black font-mono tracking-tight" style={{ color: isFullyCoveredByVoucher ? '#4ade80' : 'var(--text-primary)' }}>
+                    {formatEuro(finalTotalTtc)}
+                  </span>
+                </div>
               </div>
 
               {!isAdmin && (
@@ -854,14 +1157,57 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={isProcessingPayment || (!isAdmin && !cgvAccepted)}
-                className="w-full py-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider disabled:opacity-45 disabled:cursor-not-allowed"
-                style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: !isAdmin && !cgvAccepted ? 'none' : '0 0 25px var(--accent-glow)' }}
-              >
-                {isProcessingPayment ? 'Traitement...' : isPayOnSite ? `Valider (${formatEuro(totalAmount)} sur place)` : `Payer ${formatEuro(totalAmount)}`}
-              </button>
+              {isAdmin && isPayOnSite ? (
+                <button
+                  type="submit"
+                  onClick={() => { submitPaymentModeRef.current = 'onsite'; }}
+                  disabled={isProcessingPayment || voucherLoading}
+                  className="w-full py-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider disabled:opacity-45 disabled:cursor-not-allowed"
+                  style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: '0 0 25px var(--accent-glow)' }}
+                >
+                  {isProcessingPayment ? 'Traitement...' : `Valider (${formatEuro(finalTotalTtc)} sur place)`}
+                </button>
+              ) : isFullyCoveredByVoucher ? (
+                <button
+                  type="submit"
+                  onClick={() => { submitPaymentModeRef.current = 'voucher'; }}
+                  disabled={isProcessingPayment || voucherLoading || (!isAdmin && !cgvAccepted)}
+                  className="w-full py-3.5 text-xs font-extrabold rounded-xl transition-all cursor-pointer uppercase tracking-wider disabled:opacity-45 disabled:cursor-not-allowed bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950/40"
+                >
+                  {submittingMode === 'voucher' ? 'Confirmation en cours...' : 'Confirmer ma réservation (0,00 €)'}
+                </button>
+              ) : (
+                <div className="space-y-2.5">
+                  {canOfferDeposit && (
+                    <button
+                      type="submit"
+                      onClick={() => { submitPaymentModeRef.current = 'deposit'; }}
+                      disabled={isProcessingPayment || voucherLoading || (!isAdmin && !cgvAccepted)}
+                      className="w-full py-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider disabled:opacity-45 disabled:cursor-not-allowed"
+                      style={{ backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: !isAdmin && !cgvAccepted ? 'none' : '0 0 25px var(--accent-glow)' }}
+                    >
+                      {submittingMode === 'deposit'
+                        ? 'Redirection Stripe...'
+                        : `Payer l'acompte (${formatEuro(depositAmountTtc)})`}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    onClick={() => { submitPaymentModeRef.current = 'full'; }}
+                    disabled={isProcessingPayment || voucherLoading || (!isAdmin && !cgvAccepted)}
+                    className="w-full py-3.5 text-xs font-bold rounded-xl transition-all cursor-pointer uppercase tracking-wider disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={
+                      canOfferDeposit
+                        ? { backgroundColor: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-focus)' }
+                        : { backgroundColor: 'var(--accent-primary)', color: 'var(--accent-contrast)', boxShadow: !isAdmin && !cgvAccepted ? 'none' : '0 0 25px var(--accent-glow)' }
+                    }
+                  >
+                    {submittingMode === 'full'
+                      ? 'Redirection Stripe...'
+                      : `Payer la totalité (${formatEuro(finalTotalTtc)})`}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </form>

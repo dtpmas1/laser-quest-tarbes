@@ -25,7 +25,7 @@ const ALLOWED_PAYMENT_STATUSES = new Set<PaymentStatus>([
 ]);
 
 const ADMIN_BOOKING_SELECT =
-  'id, code, customer_id, date, start_time, duration_minutes, formula_id, players_count, is_exclusive, age_group, source, charter_discount_percent, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, checked_in, expires_at, stripe_session_id, stripe_payment_intent_id, hiboutik_sale_id, hiboutik_sync_status, hiboutik_synced_at, hiboutik_last_error, notes, reschedule_count, original_start_time, rescheduled_at, reschedule_reason, items, created_at, updated_at, customers(*), booking_items(*)';
+  'id, code, customer_id, date, start_time, duration_minutes, formula_id, players_count, is_exclusive, age_group, source, charter_discount_percent, subtotal_amount_ttc, voucher_code, voucher_kind, voucher_vat_regime, voucher_discount_ttc, voucher_redeemed_at, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, checked_in, expires_at, stripe_session_id, stripe_payment_intent_id, hiboutik_sale_id, hiboutik_sync_status, hiboutik_synced_at, hiboutik_last_error, notes, reschedule_count, original_start_time, rescheduled_at, reschedule_reason, items, created_at, updated_at, customers(*), booking_items(*)';
 
 function readServerEnv(key: string): string | undefined {
   const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;

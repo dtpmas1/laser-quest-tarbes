@@ -250,8 +250,26 @@ export const ReservationPortal: React.FC<ReservationPortalProps> = ({ bookingCod
         </div>
 
         <div className="p-4 sm:p-5 rounded-2xl border border-zinc-800 bg-zinc-900/50 space-y-2.5 text-sm">
+          {booking.voucherCode && (booking.voucherDiscountTtc ?? 0) > 0 && (
+            <>
+              {typeof booking.subtotalAmountTtc === 'number' && booking.subtotalAmountTtc > 0 && (
+                <div className="flex items-center justify-between text-zinc-400">
+                  <span>Sous-total TTC</span>
+                  <span className="font-mono font-semibold text-zinc-200">{formatEuro(booking.subtotalAmountTtc)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between text-emerald-400">
+                <span>Bon / Code promo appliqué ({booking.voucherCode})</span>
+                <span className="font-mono font-bold">-{formatEuro(booking.voucherDiscountTtc ?? 0)} TTC</span>
+              </div>
+            </>
+          )}
           <div className="flex items-center justify-between text-zinc-300">
-            <span>Montant total TTC</span>
+            <span>
+              {booking.voucherCode && (booking.voucherDiscountTtc ?? 0) > 0
+                ? 'Total net TTC'
+                : 'Montant total TTC'}
+            </span>
             <span className="font-mono font-bold text-white">{formatEuro(booking.totalAmount)}</span>
           </div>
           <div className="flex items-center justify-between text-zinc-300">
