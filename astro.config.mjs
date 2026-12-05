@@ -13,5 +13,11 @@ export default defineConfig({
   },
   // Modification : passage en mode serveur pour sécuriser l'API Stripe
   output: 'server',
-  adapter: netlify(),
+  adapter: netlify({
+    devFeatures: {
+      environmentVariables: false,
+      images: true,
+      edgeFunctions: false,
+    },
+  }),
 });
