@@ -3,7 +3,8 @@ import type { APIRoute } from 'astro';
 import { getSupabaseServerClient } from '../../lib/supabase';
 import { syncBookingPaymentToHiboutik } from '../../services/hiboutik';
 import { roundCurrency } from '../../services/vat';
-import type { BookingItem, PaymentStatus } from '../../types';
+import { redeemVoucherForBooking } from '../../services/voucherRedemption';
+import type { BookingItem, PaymentStatus, VoucherVatRegime } from '../../types';
 
 export const prerender = false;
 
@@ -26,6 +27,12 @@ interface BookingItemDbRow {
 interface BookingDbRow {
   id: string;
   code: string;
+  subtotal_amount_ttc?: number | null;
+  voucher_code?: string | null;
+  voucher_kind?: string | null;
+  voucher_vat_regime?: string | null;
+  voucher_discount_ttc?: number | null;
+  voucher_redeemed_at?: string | null;
   total_amount_ttc: number;
   deposit_amount_ttc: number;
   paid_amount_ttc: number;
@@ -178,7 +185,7 @@ export const POST: APIRoute = async ({ request }) => {
 
   // 2. Charger la réservation (par booking_code puis fallback stripe_session_id)
   const bookingSelect =
-    'id, code, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, stripe_session_id, stripe_payment_intent_id, hiboutik_sale_id, hiboutik_sync_status, items, customers(full_name), booking_items(id, booking_id, label, quantity, unit_price_ttc, vat_rate, hiboutik_product_id)';
+    'id, code, subtotal_amount_ttc, voucher_code, voucher_kind, voucher_vat_regime, voucher_discount_ttc, voucher_redeemed_at, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, stripe_session_id, stripe_payment_intent_id, hiboutik_sale_id, hiboutik_sync_status, items, customers(full_name), booking_items(id, booking_id, label, quantity, unit_price_ttc, vat_rate, hiboutik_product_id)';
 
   let booking: BookingDbRow | null = null;
   if (bookingCodeMeta) {
@@ -262,6 +269,17 @@ export const POST: APIRoute = async ({ request }) => {
 
   const nowIso = new Date().toISOString();
 
+  // 3b. Consommation idempotente du bon/promo si présent et pas encore consommé
+  if (booking.voucher_code && !booking.voucher_redeemed_at) {
+    const redemptionResult = await redeemVoucherForBooking(supabase, booking.id);
+    if (!redemptionResult.redeemed && !redemptionResult.alreadyRedeemed) {
+      console.error(
+        `[stripe-webhook] Échec consommation bon ${booking.voucher_code} pour ${booking.code}:`,
+        redemptionResult.error
+      );
+    }
+  }
+
   // 4. Synchronisation Hiboutik NF525 (uniquement si aucune vente Hiboutik n'est déjà liée)
   if (booking.hiboutik_sale_id) {
     await supabase
@@ -287,6 +305,13 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   const customerObj = Array.isArray(booking.customers) ? booking.customers[0] : booking.customers;
+  const voucherVatRegime =
+    booking.voucher_vat_regime === 'bum' ||
+    booking.voucher_vat_regime === 'buu' ||
+    booking.voucher_vat_regime === 'commercial_discount'
+      ? (booking.voucher_vat_regime as VoucherVatRegime)
+      : null;
+
   const hiboutikResult = await syncBookingPaymentToHiboutik({
     bookingCode: booking.code,
     paymentMode,
@@ -295,6 +320,9 @@ export const POST: APIRoute = async ({ request }) => {
     stripePaymentIntentId: paymentIntentId,
     stripeSessionId: sessionId,
     customerName: customerObj?.full_name ?? null,
+    voucherCode: booking.voucher_code ?? null,
+    voucherDiscountTtc: roundCurrency(Math.max(0, Number(booking.voucher_discount_ttc) || 0)),
+    voucherVatRegime,
     items: normalizeBookingItems(booking),
   });
 

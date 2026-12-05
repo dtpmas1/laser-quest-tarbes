@@ -10,6 +10,8 @@ import {
 } from '../../../services/reschedulePolicy';
 import { DEFAULT_FORMULAS } from '../../../services/store';
 import { roundCurrency } from '../../../services/vat';
+import { evaluateVoucherApplication, normalizeVoucherCode } from '../../../services/vouchers';
+import { redeemVoucherForBooking } from '../../../services/voucherRedemption';
 import type {
   AgeGroup,
   BookingAddonSelection,
@@ -19,6 +21,12 @@ import type {
   CustomerType,
   OptionVatRate,
   PaymentStatus,
+  VoucherDiscountType,
+  VoucherKind,
+  VoucherRecord,
+  VoucherStatus,
+  VoucherType,
+  VoucherVatRegime,
 } from '../../../types';
 
 export const prerender = false;
@@ -82,6 +90,12 @@ interface DbBookingRow {
   age_group: AgeGroup;
   source: BookingSource;
   charter_discount_percent: number;
+  subtotal_amount_ttc?: number | null;
+  voucher_code?: string | null;
+  voucher_kind?: string | null;
+  voucher_vat_regime?: string | null;
+  voucher_discount_ttc?: number | null;
+  voucher_redeemed_at?: string | null;
   total_amount_ttc: number;
   deposit_amount_ttc: number;
   paid_amount_ttc: number;
@@ -162,7 +176,60 @@ interface CreateBookingRequestBody {
     hiboutikProductId?: string | null;
   }>;
   addons?: BookingAddonSelection[];
+  voucherCode?: string;
   allowOverbook?: boolean;
+}
+
+interface DbVoucherRow {
+  id: string;
+  code: string;
+  type: VoucherType;
+  customer_id: string | null;
+  label: string | null;
+  voucher_kind: VoucherKind;
+  vat_regime: VoucherVatRegime;
+  discount_type: VoucherDiscountType;
+  discount_value: number;
+  initial_amount_ttc: number;
+  remaining_amount_ttc: number;
+  max_uses: number;
+  uses_count: number;
+  min_order_ttc: number;
+  valid_from: string | null;
+  expires_at: string | null;
+  is_active: boolean;
+  recipient_name: string | null;
+  notes: string | null;
+  status: VoucherStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapDbRowToVoucherRecord(row: DbVoucherRow): VoucherRecord {
+  return {
+    id: row.id,
+    code: normalizeVoucherCode(row.code),
+    type: row.type,
+    customerId: row.customer_id ?? null,
+    label: row.label ?? null,
+    voucherKind: row.voucher_kind,
+    vatRegime: row.vat_regime,
+    discountType: row.discount_type,
+    discountValue: roundCurrency(Math.max(0, Number(row.discount_value) || 0)),
+    initialAmountTtc: roundCurrency(Math.max(0, Number(row.initial_amount_ttc) || 0)),
+    remainingAmountTtc: roundCurrency(Math.max(0, Number(row.remaining_amount_ttc) || 0)),
+    maxUses: Math.max(1, Math.floor(Number(row.max_uses) || 1)),
+    usesCount: Math.max(0, Math.floor(Number(row.uses_count) || 0)),
+    minOrderTtc: roundCurrency(Math.max(0, Number(row.min_order_ttc) || 0)),
+    validFrom: row.valid_from ?? null,
+    expiresAt: row.expires_at ?? null,
+    isActive: Boolean(row.is_active),
+    recipientName: row.recipient_name ?? null,
+    notes: row.notes ?? null,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 function readServerEnv(key: string): string | undefined {
@@ -258,6 +325,15 @@ function mapDbRowToPublicBooking(row: DbBookingRow, formulaNameOverride?: string
     depositAmount: roundCurrency(Number(row.deposit_amount_ttc) || 0),
     paidAmount: roundCurrency(Number(row.paid_amount_ttc) || 0),
     paidAmountTtc: roundCurrency(Number(row.paid_amount_ttc) || 0),
+    voucherCode: row.voucher_code ?? null,
+    voucherKind: (row.voucher_kind as VoucherKind | null) ?? null,
+    voucherVatRegime: (row.voucher_vat_regime as VoucherVatRegime | null) ?? null,
+    subtotalAmountTtc:
+      row.subtotal_amount_ttc !== undefined && row.subtotal_amount_ttc !== null
+        ? roundCurrency(Number(row.subtotal_amount_ttc) || 0)
+        : roundCurrency(Number(row.total_amount_ttc) || 0),
+    voucherDiscountTtc: roundCurrency(Math.max(0, Number(row.voucher_discount_ttc) || 0)),
+    voucherRedeemedAt: row.voucher_redeemed_at ?? null,
     paymentStatus: row.payment_status,
     source: row.source === 'phone' ? 'phone' : 'online',
     expiresAt: row.expires_at ?? null,
@@ -496,7 +572,7 @@ export const GET: APIRoute = async ({ url }) => {
     const { data, error } = await supabase
       .from('bookings')
       .select(
-        'id, code, customer_id, date, start_time, duration_minutes, formula_id, players_count, is_exclusive, age_group, source, charter_discount_percent, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, checked_in, expires_at, stripe_session_id, notes, reschedule_count, original_start_time, rescheduled_at, reschedule_reason, items, created_at, updated_at, customers(full_name, customer_type), booking_items(id, booking_id, label, quantity, unit_price_ttc, vat_rate, hiboutik_product_id)'
+        'id, code, customer_id, date, start_time, duration_minutes, formula_id, players_count, is_exclusive, age_group, source, charter_discount_percent, subtotal_amount_ttc, voucher_code, voucher_kind, voucher_vat_regime, voucher_discount_ttc, voucher_redeemed_at, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, checked_in, expires_at, stripe_session_id, notes, reschedule_count, original_start_time, rescheduled_at, reschedule_reason, items, created_at, updated_at, customers(full_name, customer_type), booking_items(id, booking_id, label, quantity, unit_price_ttc, vat_rate, hiboutik_product_id)'
       )
       .eq('code', code)
       .maybeSingle();
@@ -594,6 +670,11 @@ async function insertBookingAndItems(
     ageGroup: AgeGroup;
     source: BookingSource;
     charterDiscountPercent: number;
+    subtotalAmountTtc: number;
+    voucherCode: string | null;
+    voucherKind: VoucherKind | null;
+    voucherVatRegime: VoucherVatRegime | null;
+    voucherDiscountTtc: number;
     totalAmountTtc: number;
     depositAmountTtc: number;
     paidAmountTtc: number;
@@ -628,6 +709,11 @@ async function insertBookingAndItems(
         age_group: payload.ageGroup,
         source: payload.source,
         charter_discount_percent: payload.charterDiscountPercent,
+        subtotal_amount_ttc: payload.subtotalAmountTtc,
+        voucher_code: payload.voucherCode,
+        voucher_kind: payload.voucherKind,
+        voucher_vat_regime: payload.voucherVatRegime,
+        voucher_discount_ttc: payload.voucherDiscountTtc,
         total_amount_ttc: payload.totalAmountTtc,
         deposit_amount_ttc: payload.depositAmountTtc,
         paid_amount_ttc: payload.paidAmountTtc,
@@ -638,7 +724,7 @@ async function insertBookingAndItems(
         items: jsonbItems,
       })
       .select(
-        'id, code, customer_id, date, start_time, duration_minutes, formula_id, players_count, is_exclusive, age_group, source, charter_discount_percent, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, checked_in, expires_at, stripe_session_id, notes, reschedule_count, original_start_time, rescheduled_at, reschedule_reason, items, created_at, updated_at'
+        'id, code, customer_id, date, start_time, duration_minutes, formula_id, players_count, is_exclusive, age_group, source, charter_discount_percent, subtotal_amount_ttc, voucher_code, voucher_kind, voucher_vat_regime, voucher_discount_ttc, voucher_redeemed_at, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, checked_in, expires_at, stripe_session_id, notes, reschedule_count, original_start_time, rescheduled_at, reschedule_reason, items, created_at, updated_at'
       )
       .single();
 
@@ -754,6 +840,8 @@ interface ValidatedCreateInput {
   notes: string | null;
   items: BookingItem[];
   charterDiscountPercent: number;
+  subtotalAmountTtc: number;
+  voucherCode: string | null;
   totalAmountTtc: number;
   depositAmountTtc: number;
   paidAmountTtc: number;
@@ -828,10 +916,16 @@ function validateCreatePayload(
   const grossTotalTtc = roundCurrency(
     items.reduce((sum, item) => sum + item.quantity * item.unitPriceTtc, 0)
   );
-  const totalAmountTtc =
+  const subtotalAmountTtc =
     items.length > 0
       ? roundCurrency(grossTotalTtc * (1 - charterDiscountPercent / 100))
       : roundCurrency(Math.max(0, Number(body.totalAmountTtc ?? body.totalAmount ?? 0) || 0));
+  const totalAmountTtc = subtotalAmountTtc;
+
+  const normalizedVoucherCode =
+    typeof body.voucherCode === 'string' && body.voucherCode.trim().length > 0
+      ? normalizeVoucherCode(body.voucherCode)
+      : null;
 
   const reqDeposit = Number(body.depositAmountTtc ?? body.depositAmount ?? 0);
   const depositAmountTtc =
@@ -879,6 +973,8 @@ function validateCreatePayload(
           : null,
       items,
       charterDiscountPercent,
+      subtotalAmountTtc,
+      voucherCode: normalizedVoucherCode,
       totalAmountTtc,
       depositAmountTtc,
       ...payment,
@@ -917,6 +1013,64 @@ export const POST: APIRoute = async ({ request }) => {
       return jsonResponse({ error: validated.error || 'Données de réservation invalides.' }, 400);
     }
     const input = validated.data;
+
+    // Recalcul serveur anti-fraude si un code bon/promo est fourni
+    const subtotalAmountTtc = input.subtotalAmountTtc;
+    let voucherCode: string | null = null;
+    let voucherKind: VoucherKind | null = null;
+    let voucherVatRegime: VoucherVatRegime | null = null;
+    let voucherDiscountTtc = 0;
+    let finalTotalTtc = subtotalAmountTtc;
+    let depositAmountTtc = input.depositAmountTtc;
+    let paidAmountTtc = input.paidAmountTtc;
+    let paymentStatus: PaymentStatus = input.paymentStatus;
+    let expiresAt: string | null = input.expiresAt;
+    let fullyCoveredByVoucher = false;
+
+    if (input.voucherCode) {
+      const { data: voucherRow, error: voucherLookupError } = await supabase
+        .from('vouchers')
+        .select(
+          'id, code, type, customer_id, label, voucher_kind, vat_regime, discount_type, discount_value, initial_amount_ttc, remaining_amount_ttc, max_uses, uses_count, min_order_ttc, valid_from, expires_at, is_active, recipient_name, notes, status, created_at, updated_at'
+        )
+        .eq('code', input.voucherCode)
+        .maybeSingle();
+
+      if (voucherLookupError) {
+        return jsonResponse(
+          { error: `Erreur Supabase (vérification bon) : ${voucherLookupError.message}` },
+          500
+        );
+      }
+      if (!voucherRow) {
+        return jsonResponse({ error: 'Code bon ou promo introuvable.' }, 400);
+      }
+
+      const voucher = mapDbRowToVoucherRecord(voucherRow as DbVoucherRow);
+      const evaluation = evaluateVoucherApplication(voucher, subtotalAmountTtc);
+      if (!evaluation.valid) {
+        return jsonResponse({ error: evaluation.message }, 400);
+      }
+
+      voucherCode = evaluation.code;
+      voucherKind = voucher.voucherKind;
+      voucherVatRegime = voucher.vatRegime;
+      voucherDiscountTtc = evaluation.appliedAmountTtc;
+      finalTotalTtc = evaluation.finalTotalTtc;
+      depositAmountTtc = roundCurrency(Math.min(finalTotalTtc, depositAmountTtc));
+      if (paidAmountTtc > finalTotalTtc) {
+        paidAmountTtc = finalTotalTtc;
+      }
+
+      // Cas particulier 100 % couvert par le bon : confirmation immédiate sans redirection Stripe
+      if (finalTotalTtc === 0) {
+        fullyCoveredByVoucher = true;
+        paymentStatus = 'paid';
+        paidAmountTtc = 0;
+        depositAmountTtc = 0;
+        expiresAt = null;
+      }
+    }
 
     // Vérification de la capacité restante avant insertion (HTTP 409 si complet)
     if (!input.allowOverbook) {
@@ -972,11 +1126,16 @@ export const POST: APIRoute = async ({ request }) => {
       ageGroup: input.ageGroup,
       source: input.source,
       charterDiscountPercent: input.charterDiscountPercent,
-      totalAmountTtc: input.totalAmountTtc,
-      depositAmountTtc: input.depositAmountTtc,
-      paidAmountTtc: input.paidAmountTtc,
-      paymentStatus: input.paymentStatus,
-      expiresAt: input.expiresAt,
+      subtotalAmountTtc,
+      voucherCode,
+      voucherKind,
+      voucherVatRegime,
+      voucherDiscountTtc,
+      totalAmountTtc: finalTotalTtc,
+      depositAmountTtc,
+      paidAmountTtc,
+      paymentStatus,
+      expiresAt,
       notes: input.notes,
       items: input.items,
     });
@@ -984,9 +1143,28 @@ export const POST: APIRoute = async ({ request }) => {
       return jsonResponse({ error: insertResult.error || 'Erreur création réservation.' }, 500);
     }
 
+    // Si 100 % couvert par le bon, consommer immédiatement le bon de façon idempotente
+    let savedBookingRow = insertResult.booking;
+    if (fullyCoveredByVoucher) {
+      const redemption = await redeemVoucherForBooking(supabase, savedBookingRow.id);
+      if (!redemption.redeemed && !redemption.alreadyRedeemed) {
+        await supabase
+          .from('bookings')
+          .update({ payment_status: 'cancelled' })
+          .eq('id', savedBookingRow.id);
+        return jsonResponse(
+          { error: redemption.error || 'Impossible de consommer ce bon pour cette réservation.' },
+          409
+        );
+      }
+      if (redemption.redeemedAt) {
+        savedBookingRow = { ...savedBookingRow, voucher_redeemed_at: redemption.redeemedAt };
+      }
+    }
+
     const mappedBooking = mapDbRowToPublicBooking(
       {
-        ...insertResult.booking,
+        ...savedBookingRow,
         customers: { full_name: input.fullName, customer_type: input.customerType },
         booking_items: insertResult.items || [],
       },
@@ -1011,9 +1189,10 @@ export const POST: APIRoute = async ({ request }) => {
 
     return jsonResponse(
       {
-        code: insertResult.booking.code,
-        bookingCode: insertResult.booking.code,
+        code: savedBookingRow.code,
+        bookingCode: savedBookingRow.code,
         booking: mappedBooking,
+        fullyCoveredByVoucher,
       },
       201
     );

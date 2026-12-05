@@ -295,6 +295,12 @@ export interface BookingRecord {
   depositAmount: number;
   paidAmount: number;
   paidAmountTtc?: number;
+  voucherCode?: string | null;
+  voucherKind?: VoucherKind | null;
+  voucherVatRegime?: VoucherVatRegime | null;
+  subtotalAmountTtc?: number;
+  voucherDiscountTtc?: number;
+  voucherRedeemedAt?: string | null;
   paymentStatus: PaymentStatus;
   source: BookingSource;
   expiresAt?: string | null;

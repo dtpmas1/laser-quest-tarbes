@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import type { APIRoute } from 'astro';
 import { getSupabaseServerClient } from '../../lib/supabase';
+import { roundCurrency } from '../../services/vat';
 
 export const prerender = false;
 
@@ -15,6 +16,9 @@ interface BookingQueryRow {
   date: string;
   start_time: string;
   players_count: number;
+  subtotal_amount_ttc?: number | null;
+  voucher_code?: string | null;
+  voucher_discount_ttc?: number | null;
   total_amount_ttc: number;
   deposit_amount_ttc: number;
   paid_amount_ttc: number;
@@ -69,7 +73,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     const { data: bookingRow, error: fetchError } = await supabase
       .from('bookings')
       .select(
-        'id, code, date, start_time, players_count, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, customers(email)'
+        'id, code, date, start_time, players_count, subtotal_amount_ttc, voucher_code, voucher_discount_ttc, total_amount_ttc, deposit_amount_ttc, paid_amount_ttc, payment_status, customers(email)'
       )
       .eq('code', bookingCode)
       .maybeSingle();
@@ -85,16 +89,29 @@ export const POST: APIRoute = async ({ request, url }) => {
       return json({ error: 'Cette réservation est déjà entièrement soldée.' }, 409);
     }
 
-    const totalTtc = Number(booking.total_amount_ttc) || 0;
-    const depositTtc = Number(booking.deposit_amount_ttc) || 0;
-    const paidTtc = Number(booking.paid_amount_ttc) || 0;
-    const remainingTtc = Math.max(0, Number((totalTtc - paidTtc).toFixed(2)));
+    // total_amount_ttc correspond au montant net TTC après application éventuelle d'un bon/promo
+    const totalTtc = roundCurrency(Math.max(0, Number(booking.total_amount_ttc) || 0));
+    if (totalTtc <= 0) {
+      return json(
+        {
+          error:
+            'Cette réservation est intégralement couverte par un bon (0 € TTC à régler). Aucun paiement Stripe requis.',
+        },
+        400
+      );
+    }
+
+    const depositTtc = roundCurrency(
+      Math.min(totalTtc, Math.max(0, Number(booking.deposit_amount_ttc) || 0))
+    );
+    const paidTtc = roundCurrency(Math.max(0, Number(booking.paid_amount_ttc) || 0));
+    const remainingTtc = roundCurrency(Math.max(0, totalTtc - paidTtc));
     if (remainingTtc <= 0) return json({ error: 'Aucun montant restant à régler.' }, 400);
 
     const depositNotYetPaid = depositTtc > 0 && paidTtc < depositTtc;
     const isDepositCharge = paymentMode === 'deposit' && depositNotYetPaid;
     const amountDueTtc = isDepositCharge
-      ? Math.min(remainingTtc, Number((depositTtc - paidTtc).toFixed(2)))
+      ? roundCurrency(Math.min(remainingTtc, Math.max(0, depositTtc - paidTtc)))
       : remainingTtc;
 
     const amountCents = Math.round(amountDueTtc * 100);
@@ -109,15 +126,40 @@ export const POST: APIRoute = async ({ request, url }) => {
     const customerEmail =
       customerObj?.email && customerObj.email.includes('@') ? customerObj.email.trim() : undefined;
 
+    const voucherCode =
+      typeof booking.voucher_code === 'string' && booking.voucher_code.trim().length > 0
+        ? booking.voucher_code.trim().toUpperCase()
+        : null;
+    const voucherDiscountTtc = roundCurrency(Math.max(0, Number(booking.voucher_discount_ttc) || 0));
+
     const startTime = typeof booking.start_time === 'string' ? booking.start_time.slice(0, 5) : '';
-    const itemLabel = isDepositCharge
+    const baseLabel = isDepositCharge
       ? `Acompte Laser Quest Tarbes — ${booking.code}`
       : paidTtc > 0
       ? `Solde Laser Quest Tarbes — ${booking.code}`
       : `Réservation Laser Quest Tarbes — ${booking.code}`;
+    const itemLabel =
+      voucherCode && voucherDiscountTtc > 0
+        ? `${baseLabel} (bon ${voucherCode})`
+        : baseLabel;
+
+    const baseDescription = `Session du ${booking.date} à ${startTime} (${booking.players_count} joueur${booking.players_count > 1 ? 's' : ''})`;
+    const itemDescription =
+      voucherCode && voucherDiscountTtc > 0
+        ? `${baseDescription} — Bon ${voucherCode} appliqué (-${voucherDiscountTtc.toFixed(2).replace('.', ',')} € TTC)`
+        : baseDescription;
 
     const stripe = new Stripe(stripeKey);
     const origin = url.origin;
+
+    const metadata: Record<string, string> = {
+      booking_code: booking.code,
+      payment_mode: paymentMode,
+    };
+    if (voucherCode) {
+      metadata.voucher_code = voucherCode;
+      metadata.voucher_discount_ttc = voucherDiscountTtc.toFixed(2);
+    }
 
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -129,16 +171,13 @@ export const POST: APIRoute = async ({ request, url }) => {
             unit_amount: amountCents,
             product_data: {
               name: itemLabel,
-              description: `Session du ${booking.date} à ${startTime} (${booking.players_count} joueur${booking.players_count > 1 ? 's' : ''})`,
+              description: itemDescription,
             },
           },
           quantity: 1,
         },
       ],
-      metadata: {
-        booking_code: booking.code,
-        payment_mode: paymentMode,
-      },
+      metadata,
       success_url: `${origin}/reservation/${encodeURIComponent(booking.code)}?payment=success`,
       cancel_url: `${origin}/reservation/${encodeURIComponent(booking.code)}?payment=cancelled`,
     });

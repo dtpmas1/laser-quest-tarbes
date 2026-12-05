@@ -212,6 +212,20 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS original_start_time TIME;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS rescheduled_at TIMESTAMPTZ;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reschedule_reason TEXT;
 
+-- 8b. Traçabilité bons/promos et verrou d'idempotence de consommation sur bookings (Chantier E — Lot 3A)
+-- Prix en TTC (`subtotal_amount_ttc`, `voucher_discount_ttc`, `total_amount_ttc`) — HT = TTC / (1 + TVA/100).
+-- Traitement comptable final BUU/BUM/remise commerciale à faire valider par l'expert-comptable.
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS voucher_code TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS voucher_kind TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS voucher_vat_regime TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS subtotal_amount_ttc NUMERIC(10, 2);
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS voucher_discount_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS voucher_redeemed_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_bookings_voucher_code
+  ON public.bookings (voucher_code)
+  WHERE voucher_code IS NOT NULL;
+
 -- 9. Sécurité RLS strict & permissions SQL explicites (Chantier D — Lot 3/3) — idempotent
 ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;

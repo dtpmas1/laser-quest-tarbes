@@ -6,7 +6,12 @@
  * puis confirmés par l'expert-comptable avant mise en production NF525.
  */
 
-import type { BookingItem, HiboutikSyncResult, VatBreakdownSummary } from '../types';
+import type {
+  BookingItem,
+  HiboutikSyncResult,
+  VatBreakdownSummary,
+  VoucherVatRegime,
+} from '../types';
 import { allocateDepositAcrossVat, computeVatBreakdown, roundCurrency } from './vat';
 
 const HIBOUTIK_TIMEOUT_MS = 10_000;
@@ -33,6 +38,9 @@ export interface SyncBookingPaymentToHiboutikParams {
   stripePaymentIntentId?: string | null;
   stripeSessionId?: string | null;
   customerName?: string | null;
+  voucherCode?: string | null;
+  voucherDiscountTtc?: number | null;
+  voucherVatRegime?: VoucherVatRegime | null;
   items: readonly BookingItem[];
 }
 
@@ -156,6 +164,14 @@ function buildSaleComments(
     `Commande (${vatBreakdown.totalTtc.toFixed(2)} EUR TTC): ${formatVatSummaryLine(vatBreakdown)}`,
   ];
   if (params.customerName) parts.splice(1, 0, `Client: ${params.customerName}`);
+  // Traçabilité bon/remise en commentaire NF525 (mappage final BUU/BUM/remise à valider par l'expert-comptable)
+  if (params.voucherCode) {
+    const discountTtc = roundCurrency(Math.max(0, Number(params.voucherDiscountTtc) || 0));
+    const regimeTag = params.voucherVatRegime
+      ? `, régime ${params.voucherVatRegime.toUpperCase()}`
+      : '';
+    parts.push(`Bon/Remise: ${params.voucherCode} (-${discountTtc.toFixed(2)} EUR TTC${regimeTag})`);
+  }
   if (depositBreakdown && depositBreakdown.lines.length > 0) {
     parts.push(`Prorata acompte: ${formatVatSummaryLine(depositBreakdown)}`);
   }
