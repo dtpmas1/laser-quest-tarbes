@@ -93,22 +93,50 @@ CREATE TABLE IF NOT EXISTS public.booking_items (
 
 CREATE INDEX IF NOT EXISTS idx_booking_items_booking_id ON public.booking_items (booking_id);
 
--- 4. Avoirs, cartes cadeaux et codes promo
+-- 4. Bons cadeaux, bons CE et codes promo (montants TTC — HT = TTC / (1 + TVA/100))
+-- Rappel fiscal France : distinguer BUU (TVA exigible à l'émission), BUM (TVA exigible à l'utilisation)
+-- et remise commerciale (commercial_discount) — paramétrage fiscal/Hiboutik définitif à valider par l'expert-comptable.
 CREATE TABLE IF NOT EXISTS public.vouchers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code TEXT NOT NULL UNIQUE,
-  type TEXT NOT NULL CHECK (type IN ('gift_card', 'credit_note', 'promo_code')),
+  type TEXT NOT NULL DEFAULT 'promo_code' CHECK (type IN ('gift_card', 'credit_note', 'promo_code')),
   customer_id UUID REFERENCES public.customers(id) ON DELETE SET NULL,
-  initial_amount_ttc NUMERIC(10, 2) NOT NULL CHECK (initial_amount_ttc >= 0),
-  remaining_amount_ttc NUMERIC(10, 2) NOT NULL CHECK (remaining_amount_ttc >= 0),
+  label TEXT,
+  voucher_kind TEXT NOT NULL DEFAULT 'promo_fixed'
+    CHECK (voucher_kind IN ('gift_voucher', 'promo_fixed', 'promo_percent', 'ce_voucher')),
+  vat_regime TEXT NOT NULL DEFAULT 'commercial_discount'
+    CHECK (vat_regime IN ('bum', 'buu', 'commercial_discount')),
+  discount_type TEXT NOT NULL DEFAULT 'fixed_ttc'
+    CHECK (discount_type IN ('fixed_ttc', 'percent')),
+  discount_value NUMERIC(10, 2) NOT NULL DEFAULT 0
+    CHECK (discount_value >= 0 AND (discount_type <> 'percent' OR discount_value <= 100)),
+  initial_amount_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (initial_amount_ttc >= 0),
+  remaining_amount_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (remaining_amount_ttc >= 0),
+  max_uses INTEGER NOT NULL DEFAULT 1 CHECK (max_uses > 0),
+  uses_count INTEGER NOT NULL DEFAULT 0 CHECK (uses_count >= 0),
+  min_order_ttc NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (min_order_ttc >= 0),
+  valid_from TIMESTAMPTZ,
   expires_at TIMESTAMPTZ,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  recipient_name TEXT,
+  notes TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'used', 'expired')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_vouchers_code ON public.vouchers (code);
 CREATE INDEX IF NOT EXISTS idx_vouchers_customer_id ON public.vouchers (customer_id);
 CREATE INDEX IF NOT EXISTS idx_vouchers_status ON public.vouchers (status);
+CREATE INDEX IF NOT EXISTS idx_vouchers_is_active ON public.vouchers (is_active);
+CREATE INDEX IF NOT EXISTS idx_vouchers_voucher_kind ON public.vouchers (voucher_kind);
+CREATE INDEX IF NOT EXISTS idx_vouchers_expires_at ON public.vouchers (expires_at) WHERE expires_at IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trg_vouchers_updated_at ON public.vouchers;
+CREATE TRIGGER trg_vouchers_updated_at
+  BEFORE UPDATE ON public.vouchers
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
 
 -- 5. Idempotence webhooks Stripe -> Supabase -> Hiboutik NF525 (Lot 1/2)
 CREATE TABLE IF NOT EXISTS public.stripe_webhook_events (

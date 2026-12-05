@@ -87,6 +87,16 @@ export type PaymentStatus =
 export type BookingSource = 'online' | 'phone';
 export type VoucherType = 'gift_card' | 'credit_note' | 'promo_code';
 export type VoucherStatus = 'active' | 'used' | 'expired';
+export type VoucherKind = 'gift_voucher' | 'promo_fixed' | 'promo_percent' | 'ce_voucher';
+/**
+ * Régime TVA France pour les bons et remises :
+ * - 'buu' : Bon à usage unique (TVA exigible à l'émission)
+ * - 'bum' : Bon à usage multiple (TVA exigible à l'utilisation)
+ * - 'commercial_discount' : Remise commerciale (réduction de la base imposable TTC -> HT = TTC / (1 + TVA/100))
+ * Paramétrage fiscal/Hiboutik définitif à faire valider par l'expert-comptable.
+ */
+export type VoucherVatRegime = 'bum' | 'buu' | 'commercial_discount';
+export type VoucherDiscountType = 'fixed_ttc' | 'percent';
 
 export type HiboutikSyncStatus = 'pending' | 'synced' | 'skipped' | 'failed';
 
@@ -160,6 +170,83 @@ export interface Voucher {
   expiresAt?: string | null;
   status: VoucherStatus;
   createdAt: string;
+}
+
+export interface VoucherRecord {
+  id: string;
+  code: string;
+  type?: VoucherType;
+  label?: string | null;
+  voucherKind: VoucherKind;
+  vatRegime: VoucherVatRegime;
+  discountType: VoucherDiscountType;
+  discountValue: number; // Montant TTC (si fixed_ttc) ou pourcentage 0-100 (si percent)
+  initialAmountTtc: number;
+  remainingAmountTtc: number;
+  maxUses: number;
+  usesCount: number;
+  minOrderTtc: number;
+  validFrom?: string | null;
+  expiresAt?: string | null;
+  isActive: boolean;
+  recipientName?: string | null;
+  notes?: string | null;
+  customerId?: string | null;
+  status?: VoucherStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface VoucherValidationRequest {
+  code: string;
+  orderTotalTtc: number;
+}
+
+export interface VoucherValidationResult {
+  valid: boolean;
+  code: string;
+  label?: string;
+  voucherKind?: VoucherKind;
+  appliedAmountTtc: number;
+  finalTotalTtc: number;
+  remainingAfterUseTtc?: number;
+  message: string;
+}
+
+export interface CreateVoucherPayload {
+  code?: string;
+  label?: string | null;
+  voucherKind: VoucherKind;
+  vatRegime?: VoucherVatRegime;
+  discountType?: VoucherDiscountType;
+  discountValue?: number;
+  initialAmountTtc?: number;
+  maxUses?: number;
+  minOrderTtc?: number;
+  validFrom?: string | null;
+  expiresAt?: string | null;
+  isActive?: boolean;
+  recipientName?: string | null;
+  notes?: string | null;
+  customerId?: string | null;
+}
+
+export interface UpdateVoucherPayload {
+  id?: string;
+  code?: string;
+  isActive?: boolean;
+  expiresAt?: string | null;
+  maxUses?: number;
+  notes?: string | null;
+  patch?: {
+    isActive?: boolean;
+    is_active?: boolean;
+    expiresAt?: string | null;
+    expires_at?: string | null;
+    maxUses?: number;
+    max_uses?: number;
+    notes?: string | null;
+  };
 }
 
 export interface CreateBookingInput {
