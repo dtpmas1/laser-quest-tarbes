@@ -10,6 +10,7 @@ import { ArenaConfigPanel } from './ArenaConfigPanel';
 import { ThemeStudio } from './ThemeStudio';
 import { AstroIntegrationGuide } from './AstroIntegrationGuide';
 import { FormulasManager } from './FormulasManager';
+import { VouchersManager } from './VouchersManager';
 import {
   onAdminAuthStateChange,
   signOutAdmin,
@@ -17,7 +18,14 @@ import {
 } from '../services/auth';
 import type { AdminUserProfile } from '../types';
 
-export type ActiveTab = 'booking' | 'planning' | 'arena' | 'theme' | 'astro' | 'formulas';
+export type ActiveTab =
+  | 'booking'
+  | 'planning'
+  | 'arena'
+  | 'theme'
+  | 'astro'
+  | 'formulas'
+  | 'vouchers';
 
 export interface ReservationAppProps {
   initialAdminTab?: ActiveTab;
@@ -118,6 +126,9 @@ export default function App({
               <button onClick={() => setActiveTab('formulas')} className="transition-colors cursor-pointer py-1 hover:text-white" style={{ color: activeTab === 'formulas' ? 'var(--accent-primary)' : 'var(--text-muted)', borderBottom: activeTab === 'formulas' ? '2px solid var(--accent-primary)' : '2px solid transparent' }}>
               Formules
               </button>
+              <button onClick={() => setActiveTab('vouchers')} className="transition-colors cursor-pointer py-1 hover:text-white" style={{ color: activeTab === 'vouchers' ? 'var(--accent-primary)' : 'var(--text-muted)', borderBottom: activeTab === 'vouchers' ? '2px solid var(--accent-primary)' : '2px solid transparent' }}>
+                Bons & Promos
+              </button>
               <button onClick={() => setActiveTab('arena')} className="transition-colors cursor-pointer py-1 hover:text-white" style={{ color: activeTab === 'arena' ? 'var(--accent-primary)' : 'var(--text-muted)', borderBottom: activeTab === 'arena' ? '2px solid var(--accent-primary)' : '2px solid transparent' }}>
                 Cadence & Arène
               </button>
@@ -186,6 +197,7 @@ export default function App({
           <>
             <button onClick={() => setActiveTab('planning')} className="px-3 py-1 text-xs font-semibold rounded-lg shrink-0" style={{ backgroundColor: activeTab === 'planning' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'planning' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Planning</button>
             <button onClick={() => setActiveTab('formulas')} className="px-3 py-1 text-xs font-semibold rounded-lg shrink-0" style={{ backgroundColor: activeTab === 'formulas' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'formulas' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Formules</button>
+            <button onClick={() => setActiveTab('vouchers')} className="px-3 py-1 text-xs font-semibold rounded-lg shrink-0" style={{ backgroundColor: activeTab === 'vouchers' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'vouchers' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Bons & Promos</button>
             <button onClick={() => setActiveTab('arena')} className="px-3 py-1 text-xs font-semibold rounded-lg shrink-0" style={{ backgroundColor: activeTab === 'arena' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'arena' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Cadence</button>
             <button onClick={() => setActiveTab('theme')} className="px-3 py-1 text-xs font-semibold rounded-lg shrink-0" style={{ backgroundColor: activeTab === 'theme' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'theme' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Thème</button>
             <button onClick={() => setActiveTab('astro')} className="px-3 py-1 text-xs font-semibold rounded-lg shrink-0" style={{ backgroundColor: activeTab === 'astro' ? 'var(--accent-primary)' : 'transparent', color: activeTab === 'astro' ? 'var(--accent-contrast)' : 'var(--text-muted)' }}>Astro</button>
@@ -201,6 +213,7 @@ export default function App({
         {isAdmin && activeTab === 'theme' && <ThemeStudio />}
         {isAdmin && activeTab === 'astro' && <AstroIntegrationGuide />}
         {isAdmin && activeTab === 'formulas' && <FormulasManager />}
+        {isAdmin && activeTab === 'vouchers' && <VouchersManager />}
       </main>
 
       {/* Footer */}
