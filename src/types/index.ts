@@ -407,3 +407,74 @@ export interface RescheduleBookingPayload {
   reason?: string;
 }
 
+export type CharterChannel = 'email' | 'sms' | 'both';
+export type CharterOptInSource = 'web_form' | 'booking_checkout' | 'admin_manual';
+export type CharterCampaignStatus = 'draft' | 'ready' | 'sent' | 'cancelled';
+
+export interface CharterSubscriberRecord {
+  id: string;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+  preferredChannels: Array<'email' | 'sms'>;
+  preferredDays: string[];
+  isSubscribed: boolean;
+  optInAt: string;
+  optInSource: CharterOptInSource;
+  unsubscribedAt: string | null;
+  unsubscribeToken?: string;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CharterSubscribePayload {
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  preferredChannels?: Array<'email' | 'sms'>;
+  preferredDays?: string[];
+  optInSource?: CharterOptInSource;
+  consentAccepted: boolean;
+}
+
+export interface CharterLowOccupancySlot {
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  bookedPlayers: number;
+  remainingSpots: number;
+  occupancyPercent: number;
+}
+
+export interface CharterCampaignRecord {
+  id: string;
+  title: string;
+  targetDate: string; // YYYY-MM-DD
+  targetStartTime: string; // HH:mm
+  targetEndTime: string | null; // HH:mm
+  availableSpots: number;
+  promoCode: string | null;
+  offerPriceTtc: number | null; // TTC (HT = TTC / (1 + TVA/100))
+  messageTemplate: string;
+  channel: CharterChannel;
+  recipientsCount: number;
+  status: CharterCampaignStatus;
+  sentAt: string | null;
+  createdByEmail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateCharterCampaignPayload {
+  title?: string;
+  targetDate: string; // YYYY-MM-DD
+  targetStartTime: string; // HH:mm
+  targetEndTime?: string | null; // HH:mm
+  availableSpots?: number;
+  promoCode?: string | null;
+  offerPriceTtc?: number | null; // TTC
+  messageTemplate?: string;
+  channel?: CharterChannel;
+  status?: 'draft' | 'ready';
+}
+

@@ -350,3 +350,135 @@ GRANT ALL PRIVILEGES ON TABLE
   public.stripe_webhook_events,
   public.admin_users
 TO service_role;
+
+-- 10. Mode Charter : abonnés opt-in RGPD (art. L34-5 CPCE) & campagnes créneaux creux (Chantier F — Lot 1/2)
+-- Montants en TTC (HT = TTC / (1 + TVA/100)) — paramétrage fiscal/Hiboutik définitif à valider par l'expert-comptable.
+CREATE TABLE IF NOT EXISTS public.charter_subscribers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  full_name TEXT,
+  email TEXT,
+  phone TEXT,
+  preferred_channels TEXT[] NOT NULL DEFAULT ARRAY['email']::TEXT[],
+  preferred_days TEXT[] DEFAULT ARRAY[]::TEXT[],
+  is_subscribed BOOLEAN NOT NULL DEFAULT TRUE,
+  opt_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  opt_in_source TEXT NOT NULL DEFAULT 'web_form'
+    CHECK (opt_in_source IN ('web_form', 'booking_checkout', 'admin_manual')),
+  unsubscribed_at TIMESTAMPTZ,
+  unsubscribe_token TEXT NOT NULL UNIQUE,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT chk_charter_subscribers_contact CHECK (email IS NOT NULL OR phone IS NOT NULL)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_charter_subscribers_email_unique
+  ON public.charter_subscribers (LOWER(email))
+  WHERE email IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_charter_subscribers_phone_unique
+  ON public.charter_subscribers (phone)
+  WHERE phone IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_charter_subscribers_is_subscribed
+  ON public.charter_subscribers (is_subscribed)
+  WHERE is_subscribed = TRUE;
+
+DROP TRIGGER IF EXISTS trg_charter_subscribers_updated_at ON public.charter_subscribers;
+CREATE TRIGGER trg_charter_subscribers_updated_at
+  BEFORE UPDATE ON public.charter_subscribers
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TABLE IF NOT EXISTS public.charter_campaigns (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  target_date DATE NOT NULL,
+  target_start_time TIME NOT NULL,
+  target_end_time TIME,
+  available_spots INTEGER NOT NULL DEFAULT 0 CHECK (available_spots >= 0),
+  promo_code TEXT,
+  offer_price_ttc NUMERIC(10, 2) CHECK (offer_price_ttc IS NULL OR offer_price_ttc >= 0),
+  message_template TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'email' CHECK (channel IN ('email', 'sms', 'both')),
+  recipients_count INTEGER NOT NULL DEFAULT 0 CHECK (recipients_count >= 0),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'ready', 'sent', 'cancelled')),
+  sent_at TIMESTAMPTZ,
+  created_by_email TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_charter_campaigns_target_date
+  ON public.charter_campaigns (target_date, target_start_time);
+
+CREATE INDEX IF NOT EXISTS idx_charter_campaigns_status
+  ON public.charter_campaigns (status);
+
+DROP TRIGGER IF EXISTS trg_charter_campaigns_updated_at ON public.charter_campaigns;
+CREATE TRIGGER trg_charter_campaigns_updated_at
+  BEFORE UPDATE ON public.charter_campaigns
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.charter_subscribers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.charter_campaigns ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "charter_subscribers_admin_only" ON public.charter_subscribers;
+CREATE POLICY "charter_subscribers_admin_only"
+  ON public.charter_subscribers
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  );
+
+DROP POLICY IF EXISTS "charter_campaigns_admin_only" ON public.charter_campaigns;
+CREATE POLICY "charter_campaigns_admin_only"
+  ON public.charter_campaigns
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.admin_users au
+      WHERE LOWER(au.email) = LOWER(auth.email())
+        AND au.is_active = TRUE
+    )
+  );
+
+REVOKE ALL ON TABLE
+  public.charter_subscribers,
+  public.charter_campaigns
+FROM anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.charter_subscribers,
+  public.charter_campaigns
+TO authenticated;
+
+GRANT ALL PRIVILEGES ON TABLE
+  public.charter_subscribers,
+  public.charter_campaigns
+TO service_role;
