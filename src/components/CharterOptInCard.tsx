@@ -248,7 +248,19 @@ export const CharterOptInCard: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Données strictement réservées aux alertes Laser Quest Tarbes (RGPD).</span>
+              <span>
+                Données strictement réservées aux alertes Laser Quest Tarbes (
+                <a
+                  href="/mentions-legales#rgpd"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline hover:opacity-80"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  politique RGPD
+                </a>
+                ).
+              </span>
             </div>
             <button
               type="submit"

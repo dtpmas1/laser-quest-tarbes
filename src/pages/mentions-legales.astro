@@ -1,68 +1,258 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+
+export const prerender = true;
 ---
 
-<BaseLayout 
-  title="Mentions Légales & Confidentialité" 
-  description="Mentions légales, conditions de réservation en ligne via Stripe et politique de protection des données (RGPD) du centre Laser Quest Tarbes (65000)."
+<BaseLayout
+  title="Mentions Légales, CGV & Confidentialité (RGPD)"
+  description="Mentions légales (LCEN), Conditions Générales de Vente (CGV), politique de replanification 48 h, bons cadeaux et politique de confidentialité RGPD du centre Laser Quest Tarbes (65000)."
 >
   <article class="py-12 px-4 max-w-4xl mx-auto">
-    <div class="mb-8">
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <a href="/" class="text-xs font-bold uppercase tracking-wider text-zinc-400 hover:text-red-400 transition">
         ← Retour à l'accueil
       </a>
+      <span class="text-[11px] font-mono text-zinc-500">
+        Conformité LCEN · Code de la consommation · NF525 · RGPD
+      </span>
     </div>
 
-    <div class="rounded-3xl border border-red-600/40 bg-zinc-950/90 p-8 sm:p-12 neon-box-red space-y-8 text-sm text-zinc-300 leading-relaxed">
-      <h1 class="text-3xl sm:text-4xl font-black text-white tracking-wide">
-        MENTIONS <span class="neon-text-red">LÉGALES</span> & RGPD
-      </h1>
-
-      <section class="space-y-2">
-        <h2 class="text-lg font-bold text-white uppercase tracking-wider">1. Éditeur du site</h2>
-        <p>
-          <strong>Nom de l'établissement :</strong> Laser Quest Tarbes<br />
-          <strong>Adresse :</strong> Quartier de l'Arsenal, 1 avenue des Tilleuls, 65000 Tarbes, France<br />
-          <strong>Téléphone :</strong> 05 62 96 02 17<br />
-          <strong>Activité :</strong> Centre de loisirs indoor, Laser Game sur labyrinthe de 300 m² et prestations événementielles.
+    <div class="rounded-3xl border border-red-600/40 bg-zinc-950/90 p-6 sm:p-12 neon-box-red space-y-10 text-sm text-zinc-300 leading-relaxed">
+      <header class="space-y-4 border-b border-zinc-800 pb-6">
+        <h1 class="text-3xl sm:text-4xl font-black text-white tracking-wide">
+          MENTIONS <span class="neon-text-red">LÉGALES</span>, CGV &amp; RGPD
+        </h1>
+        <p class="text-xs text-zinc-400">
+          Informations légales, Conditions Générales de Vente applicables aux réservations en ligne et en centre, et politique de protection des données personnelles de <strong>Laser Quest Tarbes</strong>.
         </p>
+
+        <nav aria-label="Sommaire des sections légales" class="flex flex-wrap gap-2 pt-2">
+          <a href="#mentions-legales" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">1. Mentions légales</a>
+          <a href="#cgv" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">2. CGV</a>
+          <a href="#retractation" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">Rétractation (L221-28)</a>
+          <a href="#replanification" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">Replanification 48 h</a>
+          <a href="#bons" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">Bons &amp; Codes promo</a>
+          <a href="#mediation" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">Médiation</a>
+          <a href="#rgpd" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">3. Confidentialité &amp; RGPD</a>
+          <a href="#charter" class="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs font-semibold text-zinc-200 hover:border-red-500/60 hover:text-white transition">Mode Charter</a>
+        </nav>
+      </header>
+
+      <section id="mentions-legales" class="scroll-mt-24 space-y-5">
+        <h2 class="text-xl font-black text-white uppercase tracking-wider border-l-4 border-red-500 pl-3">
+          1. Mentions légales (LCEN)
+        </h2>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">1.1 Éditeur du site</h3>
+          <p>
+            Conformément aux dispositions de la loi n° 2004-575 du 21 juin 2004 pour la confiance dans l'économie numérique (LCEN), le site <strong>tarbes.laserquest.fr</strong> est édité par :
+          </p>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Nom commercial / Établissement :</strong> Laser Quest Tarbes</li>
+            <li><strong>Raison sociale &amp; Forme juridique :</strong> <span class="text-amber-300 font-semibold">[À COMPLÉTER AVANT MISE EN LIGNE : Raison sociale, forme juridique (ex. SAS / SARL) et montant du capital social]</span></li>
+            <li><strong>Adresse du siège &amp; du centre :</strong> Quartier de l'Arsenal, 1 avenue des Tilleuls, 65000 Tarbes, France</li>
+            <li><strong>Téléphone :</strong> <a href="tel:+33562960217" class="text-red-400 hover:underline">05 62 96 02 17</a></li>
+            <li><strong>Adresse e-mail de contact :</strong> <span class="text-amber-300 font-semibold">[À COMPLÉTER AVANT MISE EN LIGNE : Adresse e-mail officielle de contact du centre]</span></li>
+            <li><strong>SIRET &amp; RCS :</strong> <span class="text-amber-300 font-semibold">[À COMPLÉTER AVANT MISE EN LIGNE : Numéro SIRET (14 chiffres) et numéro RCS Tarbes]</span></li>
+            <li><strong>Numéro de TVA intracommunautaire :</strong> <span class="text-amber-300 font-semibold">[À COMPLÉTER AVANT MISE EN LIGNE : Numéro de TVA intracommunautaire FR...]</span></li>
+            <li><strong>Directeur de la publication :</strong> <span class="text-amber-300 font-semibold">[À COMPLÉTER AVANT MISE EN LIGNE : Prénom et Nom du représentant légal]</span></li>
+            <li><strong>Activité :</strong> Centre de loisirs indoor, Laser Game sur labyrinthe de 300 m² et prestations événementielles (anniversaires, groupes, comités d'entreprise, séminaires).</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">1.2 Hébergement &amp; Infrastructure technique</h3>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Hébergement web :</strong> <strong>Netlify, Inc.</strong> — 512 2nd Street, Suite 200, San Francisco, CA 94107, États-Unis (<a href="https://www.netlify.com" target="_blank" rel="noopener noreferrer" class="text-red-400 hover:underline">netlify.com</a>).</li>
+            <li><strong>Base de données applicative :</strong> <strong>Supabase, Inc.</strong> — données hébergées exclusivement au sein de l'Union Européenne (région <code>eu-west-1</code>, Irlande).</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">1.3 Propriété intellectuelle &amp; Responsabilité</h3>
+          <p>
+            L'ensemble des contenus présents sur ce site (textes, visuels, logos, graphismes, éléments sonores, structure et moteur de réservation) est protégé par le droit d'auteur et la propriété intellectuelle. Toute reproduction, représentation ou diffusion, totale ou partielle, sans autorisation écrite préalable de Laser Quest Tarbes est interdite.
+          </p>
+          <p>
+            Laser Quest Tarbes s'efforce d'assurer l'exactitude et la mise à jour des informations publiées sur ce site, sans pouvoir être tenu responsable des interruptions temporaires d'accès liées à la maintenance ou à un événement de force majeure.
+          </p>
+        </div>
       </section>
 
-      <section class="space-y-2">
-        <h2 class="text-lg font-bold text-white uppercase tracking-wider">2. Système de réservation interne & Paiement sécurisé par Stripe</h2>
-        <p>
-          Le centre <strong>Laser Quest Tarbes</strong> dispose d'une architecture de réservation propriétaire développée et gérée directement en interne, garantissant la disponibilité en temps réel des créneaux de jeu, des gilets dans le labyrinthe et des tables d'anniversaire sans passer par un intermédiaire ou widget tiers de billetterie.
-        </p>
-        <ul class="list-disc pl-5 space-y-2">
-          <li>
-            <strong>Gestion interne du planning :</strong> Les réservations (choix de la formule, créneau horaire, nombre de participants et émargement par QR Code à l'accueil) sont traitées directement par le moteur de réservation interne du Laser Quest Tarbes.
-          </li>
-          <li>
-            <strong>Catalogue et transactions opérés par Stripe :</strong> L'intégralité du catalogue tarifaire ainsi que le traitement des paiements en ligne (Carte Bancaire, Apple Pay, Google Pay) sont opérés de manière hautement sécurisée par <strong>Stripe</strong> (prestataire de services de paiement certifié <em>PCI-DSS Niveau 1</em>). Toutes les transactions sont protégées par un chiffrement SSL/TLS de bout en bout. Le centre Laser Quest Tarbes n'a jamais accès à vos coordonnées bancaires complètes et ne stocke aucune donnée de carte sur ses serveurs.
-          </li>
-        </ul>
+      <hr class="border-zinc-800" />
+
+      <section id="cgv" class="scroll-mt-24 space-y-6">
+        <h2 class="text-xl font-black text-white uppercase tracking-wider border-l-4 border-red-500 pl-3">
+          2. Conditions Générales de Vente (CGV)
+        </h2>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">2.1 Champ d'application &amp; Distinction B2C / B2B</h3>
+          <p>
+            Les présentes Conditions Générales de Vente régissent l'ensemble des réservations et ventes de prestations de loisirs (sessions de Laser Game, packs anniversaire, privatisations, options boissons/restauration, bons cadeaux et bons CE) conclues en ligne sur <strong>tarbes.laserquest.fr</strong> ou directement au centre Laser Quest Tarbes.
+          </p>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Clients particuliers (B2C) :</strong> Chaque vente et encaissement est enregistré sur notre logiciel de caisse certifié <strong>NF525 (Hiboutik)</strong>, donnant lieu à un ticket ou justificatif conforme.</li>
+            <li><strong>Clients professionnels, comités d'entreprise (CE), associations &amp; séminaires (B2B) :</strong> Les prestations facturées aux professionnels font l'objet d'une facturation dédiée, compatible avec la réforme française de la facturation électronique via <strong>Plateforme Agréée</strong> (numéro SIREN/SIRET et adresse de facturation à communiquer lors de la commande).</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">2.2 Tarifs &amp; Ventilation de la TVA</h3>
+          <p>
+            Tous les prix affichés dans le catalogue et le tunnel de réservation sont exprimés en Euros <strong>toutes taxes comprises (TTC)</strong>. Les tarifs applicables sont ceux en vigueur au moment de la validation de la réservation.
+          </p>
+          <p>Chaque ligne de prestation ou d'option fait l'objet d'une ventilation stricte selon le taux de TVA légal applicable en France :</p>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>TVA à 20 % :</strong> prestations de loisirs (sessions de Laser Game, packs jeux, privatisation de l'arène ou de salle), boissons alcoolisées.</li>
+            <li><strong>TVA à 10 % :</strong> boissons sans alcool et restauration / goûters servis pour une consommation immédiate sur place.</li>
+            <li><strong>TVA à 5,5 % :</strong> produits alimentaires conditionnés et boissons sans alcool à emporter lorsque ce taux réduit s'applique.</li>
+          </ul>
+          <p class="text-xs text-zinc-400">
+            Le montant hors taxes (HT) de chaque ligne est calculé à partir du prix unitaire TTC selon la formule légale : <code>HT = TTC / (1 + TVA / 100)</code>.
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">2.3 Réservation, Paiement en ligne (Stripe) &amp; Caisse NF525</h3>
+          <p>
+            Les réservations sont effectuées en temps réel sur notre système interne (disponibilité des créneaux, jauge de gilets et tables d'anniversaire). La commande devient ferme dès sa validation et son règlement selon l'une des modalités proposées :
+          </p>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Paiement sécurisé par Stripe :</strong> Les règlements en ligne par Carte Bancaire, Apple Pay ou Google Pay sont opérés par <strong>Stripe</strong>, prestataire de services de paiement certifié <em>PCI-DSS Niveau 1</em> (chiffrement SSL/TLS). Laser Quest Tarbes ne collecte ni ne stocke aucune coordonnée bancaire.</li>
+            <li><strong>Acompte en ligne ou paiement intégral :</strong> Selon la commande, le client peut régler en ligne un <strong>acompte</strong> (calculé sur le montant net TTC, le solde restant étant payable sur place le jour de la séance ou en ligne depuis son portail client) ou choisir le paiement intégral immédiat.</li>
+            <li><strong>Enregistrement légal NF525 :</strong> L'ensemble des encaissements (acompte en ligne, solde sur place, bon cadeau/CE) est tracé et archivé conformément à la réglementation anti-fraude TVA sur notre caisse certifiée <strong>NF525 (Hiboutik)</strong>.</li>
+          </ul>
+        </div>
+
+        <div id="retractation" class="scroll-mt-24 p-4 sm:p-5 rounded-2xl border border-amber-500/35 bg-amber-500/10 space-y-2">
+          <h3 class="text-base font-bold text-amber-200">2.4 Absence de droit de rétractation (art. L221-28, 12° du Code de la consommation)</h3>
+          <p class="text-zinc-200">
+            Conformément aux dispositions de l'<strong>article L221-28 (12°) du Code de la consommation</strong>, le droit de rétractation de 14 jours ne peut être exercé pour les contrats de prestations d'<strong>activités de loisirs qui doivent être fournies à une date ou à une période déterminée</strong>.
+          </p>
+          <p class="text-xs text-zinc-300">
+            En validant sa réservation en ligne et en cochant la case d'acceptation dédiée, le client reconnaît expressément que sa commande porte sur une activité de loisirs à date et horaire déterminés et qu'il ne bénéficie pas du droit de rétractation légal.
+          </p>
+        </div>
+        <div id="replanification" class="scroll-mt-24 space-y-2">
+          <h3 class="text-base font-bold text-white">2.5 Politique commerciale de replanification &amp; annulation</h3>
+          <p>
+            Bien que le droit de rétractation ne s'applique pas, Laser Quest Tarbes propose une facilité commerciale de report encadrée comme suit :
+          </p>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Replanification autonome offerte (1 seule fois, jusqu'à 48 h avant la séance) :</strong> Le client peut déplacer lui-même sa réservation <strong>une seule fois</strong>, au plus tard <strong>48 heures</strong> avant l'heure de début de la séance, via son lien personnel <code>/reservation/[code]</code> (après vérification de l'adresse e-mail associée à la réservation).</li>
+            <li><strong>Condition stricte d'iso-tarif :</strong> La replanification autonome s'effectue exclusivement à <strong>iso-tarif</strong> (même formule, même nombre de joueurs et montant TTC strictement inchangé), sous réserve de disponibilité sur le nouveau créneau choisi, et <strong>sans remboursement</strong>.</li>
+            <li><strong>À moins de 48 heures de la séance (ou pour toute autre modification) :</strong> La replanification en ligne n'est plus accessible. Le client est invité à contacter directement l'accueil du centre au <a href="tel:+33562960217" class="text-red-400 hover:underline font-semibold">05 62 96 02 17</a>. Sauf cas de force majeure dûment justifié, les sommes versées (acompte ou règlement intégral) ne donnent pas lieu à remboursement en cas d'annulation tardive ou de non-présentation (<em>no-show</em>).</li>
+          </ul>
+        </div>
+
+        <div id="bons" class="scroll-mt-24 space-y-2">
+          <h3 class="text-base font-bold text-white">2.6 Bons cadeaux, bons CE &amp; codes promotionnels</h3>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Utilisation en ligne :</strong> Les bons cadeaux, bons CE et codes promotionnels émis par Laser Quest Tarbes sont utilisables directement dans le tunnel de réservation en ligne en saisissant le code avant le paiement.</li>
+            <li><strong>Suivi du solde TTC :</strong> Pour les bons cadeaux et bons CE à montant TTC, le montant consommé est déduit automatiquement du solde du bon. Si le montant de la commande excède le solde du bon, la différence est réglée par carte bancaire (acompte ou solde) ; si le bon couvre 100 % de la commande, la réservation est confirmée sans frais supplémentaires.</li>
+            <li><strong>Validité &amp; conditions :</strong> Chaque bon ou code promo est valable uniquement pendant la durée de validité indiquée sur le support ou lors de son émission. Les bons cadeaux, bons CE et remises promotionnelles ne sont ni échangeables ni remboursables en espèces (en tout ou partie) et ne peuvent être cumulés sauf mention contraire.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">2.7 Règles d'accès &amp; Sécurité en arène</h3>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Âge et taille minimum :</strong> L'activité est accessible aux enfants dès 7-8 ans (taille minimale recommandée d'environ 1,20 m afin de porter le gilet électronique en toute sécurité). Les mineurs demeurent sous la responsabilité de leurs accompagnants adultes.</li>
+            <li><strong>Ponctualité obligatoire (15 minutes avant) :</strong> Tous les participants doivent se présenter à l'accueil <strong>15 minutes avant l'heure réservée</strong> pour le contrôle, l'équipement et le briefing de sécurité. Tout retard peut entraîner une réduction de la durée de jeu ou le décalage de la session selon le planning, sans indemnité.</li>
+            <li><strong>Tenue &amp; comportement :</strong> Le port de chaussures fermées et d'une tenue confortable est vivement recommandé. Pour la sécurité de tous dans le labyrinthe de 300 m², il est strictement interdit de courir, de grimper sur les décors ou d'établir un contact physique avec les autres joueurs. L'accès à l'arène est refusé à toute personne en état d'ébriété, sous l'emprise de stupéfiants ou présentant un comportement dangereux ou irrespectueux.</li>
+          </ul>
+        </div>
+
+        <div id="mediation" class="scroll-mt-24 p-4 sm:p-5 rounded-2xl border border-zinc-800 bg-zinc-900/60 space-y-2">
+          <h3 class="text-base font-bold text-white">2.8 Médiation de la consommation &amp; Règlement des litiges</h3>
+          <p>
+            En cas de réclamation, le client particulier est invité à contacter en priorité le centre Laser Quest Tarbes (par téléphone au <a href="tel:+33562960217" class="text-red-400 hover:underline">05 62 96 02 17</a> ou par courrier au 1 avenue des Tilleuls, 65000 Tarbes) afin de rechercher une solution amiable.
+          </p>
+          <p>
+            Conformément aux articles L612-1 et suivants du Code de la consommation, à défaut de résolution amiable dans un délai raisonnable, le consommateur peut recourir gratuitement au service de médiation de la consommation dont relève Laser Quest Tarbes :
+          </p>
+          <p class="text-amber-300 font-semibold">
+            [À COMPLÉTER AVANT MISE EN LIGNE : Nom, adresse postale et site web du médiateur de la consommation adhéré]
+          </p>
+          <p class="text-xs text-zinc-400">
+            Pour les litiges transfrontaliers au sein de l'Union Européenne, le consommateur peut également consulter le portail européen de résolution des litiges de consommation : <a href="https://consumer-redress.ec.europa.eu/index_fr" target="_blank" rel="noopener noreferrer" class="text-red-400 hover:underline">consumer-redress.ec.europa.eu</a>.
+          </p>
+        </div>
       </section>
 
-      <section class="space-y-2">
-        <h2 class="text-lg font-bold text-white uppercase tracking-wider">3. Protection des données personnelles (RGPD) & Cookies</h2>
-        <p>
-          Ce site est conçu selon une démarche respectueuse de la vie privée (<em>Privacy-by-Design</em>). Aucun cookie publicitaire ou traceur commercial tiers n'est déposé lors de votre navigation.
-        </p>
-        <ul class="list-disc pl-5 space-y-2">
-          <li>
-            <strong>Données de réservation :</strong> Les informations collectées lors de votre commande (nom, prénom, adresse e-mail, numéro de téléphone et informations relatives à l'option anniversaire) sont strictement limitées à l'organisation de votre session de jeu, à l'envoi de votre pass d'accès et à la facturation sécurisée via Stripe.
-          </li>
-          <li>
-            <strong>Carte interactive (Google Maps) :</strong> La carte de localisation est isolée par défaut et ne s'active qu'après une action volontaire de votre part (clic sur le bouton « Afficher la carte »).
-          </li>
-        </ul>
-      </section>
+      <hr class="border-zinc-800" />
 
-      <section class="space-y-2">
-        <h2 class="text-lg font-bold text-white uppercase tracking-wider">4. Droits d'accès, de rectification et de suppression</h2>
-        <p>
-          Conformément au Règlement Général sur la Protection des Données (RGPD) et à la loi Informatique et Libertés, vous disposez d'un droit d'accès, de rectification, de portabilité et d'effacement des données personnelles vous concernant. Vous pouvez exercer ces droits à tout moment auprès de l'accueil du centre au 1 avenue des Tilleuls, 65000 Tarbes, ou par téléphone au 05 62 96 02 17.
-        </p>
+      <section id="rgpd" class="scroll-mt-24 space-y-6">
+        <h2 class="text-xl font-black text-white uppercase tracking-wider border-l-4 border-red-500 pl-3">
+          3. Politique de confidentialité &amp; Données personnelles (RGPD)
+        </h2>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">3.1 Responsable de traitement</h3>
+          <p>
+            Le responsable du traitement des données personnelles collectées sur ce site est <strong>Laser Quest Tarbes</strong>, situé Quartier de l'Arsenal, 1 avenue des Tilleuls, 65000 Tarbes, France (Tél. : <a href="tel:+33562960217" class="text-red-400 hover:underline">05 62 96 02 17</a>).
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">3.2 Finalités &amp; Bases légales des traitements</h3>
+          <p>
+            Vos données personnelles (nom, prénom, adresse e-mail, numéro de téléphone, informations liées à la réservation et, le cas échéant, prénom/âge de l'enfant pour un pack anniversaire) sont collectées uniquement pour les finalités suivantes :
+          </p>
+          <ul class="list-disc pl-5 space-y-2">
+            <li><strong>Gestion des réservations, du portail client &amp; de la replanification :</strong> organisation des séances, envoi de la confirmation et du pass d'accès, vérification d'identité lors d'une replanification autonome — <em>Base légale : exécution du contrat (art. 6.1.b RGPD)</em>.</li>
+            <li><strong>Encaissement, facturation &amp; conformité fiscale NF525 :</strong> suivi des acomptes, soldes, bons cadeaux/CE et comptabilité légale sur caisse certifiée Hiboutik — <em>Base légale : obligation légale (art. 6.1.c RGPD)</em>.</li>
+            <li id="charter" class="scroll-mt-24"><strong>Alertes créneaux creux (Mode Charter) :</strong> envoi ponctuel d'offres de dernière minute ou de codes promotionnels par e-mail et/ou SMS sur nos créneaux peu remplis — <em>Base légale : consentement explicite opt-in préalable (art. 6.1.a RGPD et art. L34-5 du Code des postes et des communications électroniques)</em>. Ce consentement est strictement facultatif, horodaté et révocable à tout moment par <strong>désinscription immédiate en 1 clic</strong> via le lien présent dans chaque message, par réponse STOP (SMS) ou sur simple demande auprès du centre.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">3.3 Destinataires &amp; Sous-traitants techniques</h3>
+          <p>
+            Vos données ne sont jamais vendues ni cédées à des tiers commerciaux. Elles sont uniquement accessibles aux équipes habilitées de Laser Quest Tarbes et aux sous-traitants techniques strictement nécessaires au fonctionnement du service :
+          </p>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Supabase :</strong> hébergement sécurisé de la base de données dans l'Union Européenne (région <code>eu-west-1</code>).</li>
+            <li><strong>Stripe :</strong> traitement sécurisé des paiements en ligne (certifié PCI-DSS Niveau 1).</li>
+            <li><strong>Hiboutik :</strong> logiciel de caisse certifié NF525 pour la facturation et la traçabilité comptable.</li>
+            <li><strong>Netlify :</strong> hébergement et diffusion du site web.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">3.4 Durées de conservation</h3>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong>Données clients et réservations :</strong> conservées pendant la durée de la relation commerciale, puis archivées au maximum <strong>3 ans</strong> après le dernier contact ou la dernière séance.</li>
+            <li><strong>Pièces comptables, factures et justificatifs NF525 :</strong> conservés pendant <strong>10 ans</strong> conformément aux obligations légales comptables et fiscales (art. L123-22 du Code de commerce).</li>
+            <li><strong>Contacts inscrits aux alertes Mode Charter (opt-in) :</strong> conservés jusqu'à la <strong>désinscription</strong> de la personne ou au maximum <strong>3 ans d'inactivité</strong> à compter du dernier consentement ou de la dernière interaction.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">3.5 Vos droits &amp; Réclamation auprès de la CNIL</h3>
+          <p>
+            Conformément au Règlement (UE) 2016/679 (RGPD) et à la loi Informatique et Libertés, vous disposez des droits suivants sur vos données personnelles : <strong>droit d'accès, de rectification, d'effacement, de limitation du traitement, de portabilité, d'opposition</strong>, ainsi que du droit de <strong>retirer votre consentement à tout moment</strong> (notamment pour les alertes Mode Charter).
+          </p>
+          <p>
+            Vous pouvez exercer ces droits gratuitement auprès de Laser Quest Tarbes par courrier au 1 avenue des Tilleuls, 65000 Tarbes, par téléphone au <a href="tel:+33562960217" class="text-red-400 hover:underline">05 62 96 02 17</a>, ou par e-mail à l'adresse de contact indiquée à la section 1.1.
+          </p>
+          <p>
+            Si vous estimez, après nous être adressé, que vos droits ne sont pas respectés, vous disposez du droit d'introduire une réclamation auprès de l'autorité de contrôle française, la <strong>CNIL</strong> (Commission Nationale de l'Informatique et des Libertés) sur <a href="https://www.cnil.fr" target="_blank" rel="noopener noreferrer" class="text-red-400 hover:underline font-semibold">www.cnil.fr</a>.
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-base font-bold text-white">3.6 Cookies &amp; Traceurs</h3>
+          <p>
+            Ce site est conçu selon une démarche respectueuse de la vie privée (<em>Privacy-by-Design</em>). Il utilise exclusivement des mécanismes de stockage technique strictement nécessaires au fonctionnement du tunnel de réservation, au paiement sécurisé Stripe et à l'authentification de l'espace d'administration.
+          </p>
+          <p>
+            Aucun cookie publicitaire, traceur marketing tiers ou outil de profilage n'est déposé sans votre consentement préalable. Par ailleurs, la carte de localisation (Google Maps) présente sur la page d'accueil est isolée par défaut et ne se charge qu'après un clic volontaire de votre part.
+          </p>
+        </div>
       </section>
     </div>
   </article>

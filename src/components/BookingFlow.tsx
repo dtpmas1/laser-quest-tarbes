@@ -1138,7 +1138,7 @@ export const BookingFlow: React.FC<{ onBookingCompleted?: (b: BookingRecord) => 
                     <span className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                       J&apos;accepte les{' '}
                       <a
-                        href="/mentions-legales"
+                        href="/mentions-legales#cgv"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="underline font-semibold hover:opacity-80"

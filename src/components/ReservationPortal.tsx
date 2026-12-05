@@ -344,7 +344,15 @@ export const ReservationPortal: React.FC<ReservationPortalProps> = ({ bookingCod
             Conformément à l&apos;article L221-28 (12°) du Code de la consommation, les prestations
             de loisirs à date déterminée ne bénéficient pas du droit de rétractation de 14 jours.
             La replanification autonome est offerte 1 fois jusqu&apos;à 48 h avant la séance, à tarif
-            identique.
+            identique.{' '}
+            <a
+              href="/mentions-legales#cgv"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-zinc-300 hover:text-white transition"
+            >
+              Consulter les CGV
+            </a>
           </p>
         </div>
       </div>
